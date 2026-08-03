@@ -8,19 +8,8 @@
   },
   "app": {
     "withGlobalTauri": false,
-    "windows": [
-      {
-        "title": "DeepSeek 桌面助手",
-        "width": 1200,
-        "height": 700,
-        "resizable": true,
-        "center": true,
-        "decorations": true,
-        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0"
-      }
-    ],
     "security": {
-      "csp": "default-src * 'unsafe-inline' 'unsafe-eval' data: blob: http: https: ws: wss:; connect-src * http: https: ws: wss: data: blob:; img-src * http: https: data: blob:; script-src * 'unsafe-inline' 'unsafe-eval' http: https: data: blob:; style-src * 'unsafe-inline' http: https: data: blob:; frame-src * http: https: data: blob:; font-src * http: https: data: blob:;"
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline';"
     }
   },
   "bundle": {

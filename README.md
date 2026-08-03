@@ -22,24 +22,24 @@ DeepSeek 桌面版是一个基于 Tauri 构建的轻量级桌面客户端，帮�
 ## 开发环境要求
 
 - Node.js 18 或更高版本
-- npm
+- pnpm
 - Rust 工具链（用于 Tauri 构建）
 
 ## 本地运行
 
 1. 安装依赖：
    ```bash
-   npm install
+   pnpm install
    ```
 
 2. 启动开发版应用：
    ```bash
-   npm run tauri dev
+   pnpm tauri dev
    ```
 
 3. 打包生成安装文件：
    ```bash
-   npm run tauri build
+   pnpm tauri build
    ```
 
 ## 项目结构
