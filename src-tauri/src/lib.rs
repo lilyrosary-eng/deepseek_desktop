@@ -32,27 +32,15 @@ pub fn run() {
 
             WebviewWindowBuilder::from_config(app, &win_conf)?
                 // 拦截网页里的 window.open / target="_blank"，在旁边开新窗口显示
-                .on_new_window(move |url, features| {
+                .on_new_window(move |url, _features| {
                     let idx = counter.fetch_add(1, Ordering::SeqCst);
                     let label = format!("deepseek-popup-{}", idx);
 
-                    // 默认放在主窗口右侧“拓展一点”的位置，并与主窗口同尺寸
-                    let mut x = 120.0;
-                    let mut y = 120.0;
-                    let mut w = 1200.0;
-                    let mut h = 700.0;
-                    if let Some(main) = app_handle.get_webview_window("main") {
-                        if let Ok(pos) = main.outer_position() {
-                            if let Ok(size) = main.outer_size() {
-                                x = pos.x as f64 + size.width as f64 + 40.0;
-                                y = pos.y as f64;
-                            }
-                        }
-                        if let Ok(size) = main.inner_size() {
-                            w = size.width as f64;
-                            h = size.height as f64;
-                        }
-                    }
+                    // 固定尺寸与位置，不依赖主窗口、不使用 features，避免被默认撑成全屏
+                    let x = 150.0;
+                    let y = 150.0;
+                    let w = 900.0;
+                    let h = 600.0;
 
                     let builder = WebviewWindowBuilder::new(
                         &app_handle,
@@ -60,7 +48,6 @@ pub fn run() {
                         WebviewUrl::External(url.clone()),
                     )
                     .title(url.as_str())
-                    .window_features(features)
                     .position(x, y)
                     .inner_size(w, h)
                     .on_document_title_changed(|window, title| {
