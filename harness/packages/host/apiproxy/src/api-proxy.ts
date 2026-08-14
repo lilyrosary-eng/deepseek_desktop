@@ -3461,14 +3461,15 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
             { provider: route, model, maxTokens: 1 },
             controller.signal,
           )
+          // Echo the prepared config at dispatch: exact-model resolution may
+          // inject adapter defaults (a reasoning default effort, for one) that
+          // the runtime's drift check requires the call to carry unchanged.
           const stream = prepared.stream({
-            provider: route,
-            model,
+            ...prepared.config,
             messages: [createUserMessage({
               content: [{ type: 'text' as const, text: 'ping' }],
               source: { kind: 'plugin' as const, plugin: 'dsh-apiproxy' },
             })],
-            maxTokens: 1,
             purpose: 'session-title',
             signal: controller.signal,
           })

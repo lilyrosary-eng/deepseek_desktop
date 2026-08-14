@@ -13,8 +13,8 @@ import SessionStore from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import UserQuestionService from '@deepseek-ai/dsh-user-questions'
-import LlmRuntime, { LlmAdapter } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { LlmAdapter, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SettingsProvider, settingsNamespace } from '@deepseek-ai/dsh-settings'
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
 import { CredentialProvider } from '@deepseek-ai/dsh-credentials'
@@ -800,6 +800,26 @@ class StreamingAdapter extends LlmAdapter {
   }
 }
 
+/**
+ * Adapter whose exact-model metadata carries a default reasoning effort,
+ * mirroring the DeepSeek adapter's advertised reasoning metadata. The runtime
+ * injects that default into the prepared config, so the handler must echo the
+ * prepared config at dispatch or the drift check rejects the call.
+ */
+class ReasoningAdapter extends StreamingAdapter {
+  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+    return Promise.resolve({
+      provider,
+      id: model,
+      name: model,
+      reasoning: {
+        efforts: [{ id: ReasoningEffortId('off'), name: 'Off' }],
+        defaultEffort: ReasoningEffortId('off'),
+      },
+    })
+  }
+}
+
 const SUCCESS_SCRIPT: StreamChunk[] = [
   { type: 'block-start', index: 0, blockType: 'text' },
   { type: 'text-delta', index: 0, text: 'hi' },
@@ -824,6 +844,18 @@ describe('llm.testConnection', () => {
     expect(adapter.lastOptions?.purpose).toBe('session-title')
     expect(adapter.lastOptions?.maxTokens).toBe(1)
     expect(adapter.lastOptions?.messages[0]?.content).toEqual([{ type: 'text', text: 'ping' }])
+  })
+
+  it('echoes the adapter-resolved reasoning default at dispatch', async () => {
+    const ctx = await harness()
+    const adapter = new ReasoningAdapter(SUCCESS_SCRIPT)
+    ctx.llm.registerAdapter(['p'], adapter)
+    const api = createApiProxy(ctx, DEFAULTS)
+
+    const value = expectOk(await api.llm.testConnection(request({ route: 'p', model: 'm' })))
+
+    expect(value.latencyMs).toBeGreaterThanOrEqual(0)
+    expect(adapter.lastOptions?.reasoningEffort).toBe(ReasoningEffortId('off'))
   })
 
   it('maps MISSING_CREDENTIAL to the configure-key hint', async () => {
