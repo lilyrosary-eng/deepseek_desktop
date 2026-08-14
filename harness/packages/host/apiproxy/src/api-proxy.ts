@@ -12,7 +12,8 @@ import type { Agent, ModelSelection, ModelSelectionRef, AgentOptions, AgentStatu
 import type {} from '@deepseek-ai/dsh-agent-presets/types'
 import { AttachmentError } from '@deepseek-ai/dsh-attachment'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import { contentHasImage, createUserMessage, freezeMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { contentHasImage, createUserMessage, freezeMessage, LlmError, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import type { LlmFailure } from '@deepseek-ai/dsh-llm'
 import { errorChain } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, MessageSource } from '@deepseek-ai/dsh-llm'
 import { isAppendSurfaceEvent, isJsonValue } from '@deepseek-ai/dsh-session'
@@ -379,6 +380,29 @@ async function buildModelCatalog(ctx: Context): Promise<{
 /** Wrap an error result echoing the request's rpcId. */
 function err<T>(request: RpcRequest<unknown>, error: RpcError): RpcResponse<T> {
   return { rpcId: request.rpcId, result: { ok: false, error } }
+}
+
+/** Map a classified LLM failure to the test-connection error the row shows. */
+function testFailure(failure: LlmFailure, provider: string, model: string): RpcError {
+  return { code: 'llm-test-failed', message: connectionFailureMessage(failure), details: { provider, model } }
+}
+
+/** Classify adapter failure codes into the row's next move. */
+function connectionFailureMessage(failure: LlmFailure): string {
+  switch (failure.code) {
+    case 'MISSING_CREDENTIAL': return '未配置 API Key，请先在编辑中填写'
+    case 'INVALID_CREDENTIAL': return 'API Key 无效，请检查后重试'
+    case 'AUTH': return '认证失败（API Key 被拒绝）'
+    case 'RATE_LIMIT': return '请求被限流，请稍后重试'
+    case 'INVALID_REQUEST': return '请求无效（模型名或参数有误）'
+    case 'NO_ADAPTER': return '该提供方当前未注册，无法测试'
+    case 'TIMEOUT':
+    case 'ABORTED': return '请求超时（20 秒）'
+    case 'SERVER': return '服务端错误，请稍后重试'
+    // Failure codes are merge-extensible: an adapter code the table has not
+    // seen yet keeps its own message so the row still says something true.
+    default: return failure.message
+  }
 }
 
 /**
@@ -3425,8 +3449,52 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         }
       },
 
-      async testConnection() {
-        throw new Error('not implemented')
+      async testConnection(request, _signal) {
+        const { route, model } = request.payload
+        // A 20s ceiling keeps a misbehaving endpoint from holding the row
+        // busy; the abort surfaces as a terminal `aborted` finish chunk.
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 20_000)
+        const startedAt = performance.now()
+        try {
+          const prepared = await ctx.llm.prepareCall(
+            { provider: route, model, maxTokens: 1 },
+            controller.signal,
+          )
+          const stream = prepared.stream({
+            provider: route,
+            model,
+            messages: [createUserMessage({
+              content: [{ type: 'text' as const, text: 'ping' }],
+              source: { kind: 'plugin' as const, plugin: 'dsh-apiproxy' },
+            })],
+            maxTokens: 1,
+            purpose: 'session-title',
+            signal: controller.signal,
+          })
+          for await (const chunk of stream) {
+            if (chunk.type === 'finish') {
+              if (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted') {
+                return err(request, testFailure(chunk.reason.failure, route, model))
+              }
+              break
+            }
+            // First real output is enough to call the connection verified.
+            if (chunk.type === 'block-start' || chunk.type === 'text-delta' || chunk.type === 'usage') break
+          }
+          return ok(request, { latencyMs: Math.max(0, Math.round(performance.now() - startedAt)) })
+        } catch (error: unknown) {
+          if (error instanceof LlmError) {
+            return err(request, testFailure(error.failure, route, model))
+          }
+          return err(request, {
+            code: 'llm-test-failed',
+            message: `连接失败：${error instanceof Error ? error.message : String(error)}`,
+            details: { provider: route, model },
+          })
+        } finally {
+          clearTimeout(timer)
+        }
       },
     },
 

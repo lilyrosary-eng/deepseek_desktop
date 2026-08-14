@@ -777,3 +777,95 @@ describe('llm.discoverModels', () => {
     expect(error.message).toContain('no model discovery is registered')
   })
 })
+
+/** Adapter stub yielding a scripted chunk list, recording the options it saw. */
+class StreamingAdapter extends LlmAdapter {
+  lastOptions: GenerateOptions | undefined
+
+  constructor(private readonly script: StreamChunk[]) {
+    super()
+  }
+
+  override providerInfo(provider: string): LlmProviderInfo {
+    return { id: provider, name: provider }
+  }
+
+  override listModels(): Promise<readonly LlmModelInfo[]> {
+    return Promise.resolve([])
+  }
+
+  async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    this.lastOptions = options
+    for (const chunk of this.script) yield chunk
+  }
+}
+
+const SUCCESS_SCRIPT: StreamChunk[] = [
+  { type: 'block-start', index: 0, blockType: 'text' },
+  { type: 'text-delta', index: 0, text: 'hi' },
+  { type: 'block-end', index: 0, block: { type: 'text', text: 'hi' } },
+  { type: 'finish', reason: { kind: 'stop' } },
+]
+
+function failureScript(code: string, message: string): StreamChunk[] {
+  return [{ type: 'finish', reason: { kind: 'error', failure: { message, code } } }]
+}
+
+describe('llm.testConnection', () => {
+  it('sends a one-token session-title ping and reports latency', async () => {
+    const ctx = await harness()
+    const adapter = new StreamingAdapter(SUCCESS_SCRIPT)
+    ctx.llm.registerAdapter(['p'], adapter)
+    const api = createApiProxy(ctx, DEFAULTS)
+
+    const value = expectOk(await api.llm.testConnection(request({ route: 'p', model: 'm' })))
+
+    expect(value.latencyMs).toBeGreaterThanOrEqual(0)
+    expect(adapter.lastOptions?.purpose).toBe('session-title')
+    expect(adapter.lastOptions?.maxTokens).toBe(1)
+    expect(adapter.lastOptions?.messages[0]?.content).toEqual([{ type: 'text', text: 'ping' }])
+  })
+
+  it('maps MISSING_CREDENTIAL to the configure-key hint', async () => {
+    const ctx = await harness()
+    ctx.llm.registerAdapter(['p'], new StreamingAdapter(failureScript('MISSING_CREDENTIAL', 'no key')))
+    const api = createApiProxy(ctx, DEFAULTS)
+
+    const error = expectErr(await api.llm.testConnection(request({ route: 'p', model: 'm' })))
+
+    expect(error.code).toBe('llm-test-failed')
+    expect(error.message).toBe('未配置 API Key，请先在编辑中填写')
+    expect(error.details).toEqual({ provider: 'p', model: 'm' })
+  })
+
+  it('maps AUTH to the credential-rejected hint', async () => {
+    const ctx = await harness()
+    ctx.llm.registerAdapter(['p'], new StreamingAdapter(failureScript('AUTH', 'provider answered 401')))
+    const api = createApiProxy(ctx, DEFAULTS)
+
+    const error = expectErr(await api.llm.testConnection(request({ route: 'p', model: 'm' })))
+
+    expect(error.code).toBe('llm-test-failed')
+    expect(error.message).toContain('认证失败')
+  })
+
+  it('maps ABORTED (timeout) to the timeout hint', async () => {
+    const ctx = await harness()
+    ctx.llm.registerAdapter(['p'], new StreamingAdapter(failureScript('ABORTED', 'aborted')))
+    const api = createApiProxy(ctx, DEFAULTS)
+
+    const error = expectErr(await api.llm.testConnection(request({ route: 'p', model: 'm' })))
+
+    expect(error.message).toBe('请求超时（20 秒）')
+  })
+
+  it('maps an unknown route to the not-registered hint', async () => {
+    const ctx = await harness()
+    const api = createApiProxy(ctx, DEFAULTS)
+
+    const error = expectErr(await api.llm.testConnection(request({ route: 'nope', model: 'm' })))
+
+    expect(error.code).toBe('llm-test-failed')
+    expect(error.message).toBe('该提供方当前未注册，无法测试')
+  })
+})
