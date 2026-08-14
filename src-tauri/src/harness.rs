@@ -56,9 +56,10 @@ pub fn open_log_file(path: &Path) -> io::Result<File> {
 }
 
 pub fn spawn_harness(cwd: &Path, log: File) -> io::Result<Child> {
-    let mut command = Command::new("pnpm");
+    // pnpm 是 .cmd shim，CreateProcess 无法直接解析，须经 cmd /c 启动
+    let mut command = Command::new("cmd");
     command
-        .args(["dsh", "web"])
+        .args(["/c", "pnpm", "dsh", "web"])
         .current_dir(cwd)
         .stdout(log.try_clone()?)
         .stderr(log);
