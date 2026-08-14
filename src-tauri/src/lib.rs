@@ -130,10 +130,15 @@ pub fn run() {
                         }
                     }
                     Err(err) => {
-                        eprintln!(
+                        use std::io::Write;
+                        let msg = format!(
                             "failed to start harness in {}: {err}",
                             harness_dir.display()
                         );
+                        eprintln!("{msg}");
+                        if let Ok(mut log) = open_log_file(&log_path) {
+                            let _ = writeln!(log, "{msg}");
+                        }
                         HarnessStatus::Failed
                     }
                 };
