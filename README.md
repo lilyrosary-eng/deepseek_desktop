@@ -19,8 +19,10 @@
 ## 开发环境要求
 
 - Node.js `^22.19` 或 `>=24`
-- pnpm
+- **pnpm**（强制）：`package.json` 已声明 `packageManager: pnpm@9.12.0`，请使用 pnpm 而非 npm/yarn，避免锁文件与依赖解析不一致
 - Rust 工具链（用于 Tauri 构建）
+
+> 安装依赖时若提示 `packageManager` 版本不符，请先 `corepack enable` 启用 Corepack，它会自动拉取对应的 pnpm 版本。
 
 ## 本地运行
 
@@ -59,13 +61,35 @@
 
 - Harness 日志写入应用日志目录下的 `harness.log`（可通过 `app.logDir()` 定位）
 
+## 外壳 UI 与窗口行为
+
+桌面壳通过 `src/shell-ui.js` 注入到主窗口（以 Shadow DOM 隔离，避免污染 DeepSeek 页面样式），提供以下界面与行为：
+
+- **悬浮切换按钮**：固定在窗口右上角（距顶 64px、距右 12px，40×40 圆形半透明按钮），点击展开模式切换抽屉。
+- **模式切换抽屉**：从右侧滑出的全透明悬浮面板（仅靠描边与投影勾勒边界，保留体积感与悬浮感），列出 Harness 模式 / 网页对话模式并显示 Harness 运行状态。点击任意模式即导航切换。
+- **多窗口弹出**：拦截页面内的 `window.open` 与 `target="_blank"`，在固定尺寸（900×600）的独立窗口中打开外部链接，不依赖主窗口尺寸。
+- **文件拖放**：主窗口配置 `dragDropEnabled: false`，由 Tauri 不接管文件拖放，交由 DeepSeek 网页自身处理（与网页端体验一致）。
+
+### 已知限制
+
+- **无法用 iframe 内嵌官方页面**：`chat.deepseek.com` 设置了 `Content-Security-Policy: frame-ancestors 'none'`，因此不能通过 iframe 嵌套加载，应用改为直接导航到该地址。
+- **远程页面不受本地 CSP 约束**：`tauri.conf.json` 中的 `security.csp` 仅作用于本地 `index.html`；加载 `https://chat.deepseek.com` 等远程页面时，其自身 CSP 生效。
+- **外壳 UI 仅注入主窗口**：弹出窗口为纯外部页面，不含悬浮切换按钮与抽屉。
+
 ## 项目结构
 
 - `src`：前端页面与注入式外壳 UI（`shell-ui.js`）
 - `src-tauri`：Tauri 配置、Rust 后端与打包设置
+  - `tauri.conf.json`：`withGlobalTauri: false`、`security.csp`（仅约束本地页）、`bundle.targets: ["nsis"]`；主窗口由 Rust 以 `WindowConfig` 创建（含 `dragDropEnabled: false`），不在配置中声明 `windows`
   - `src/lib.rs`：窗口创建、Harness 启动编排、弹出窗口处理
   - `src/harness.rs`：Harness 进程管理（端口探测 / 启动 / 进程树清理）
 - `harness`：内置 DeepSeek Harness 源码（vendored，构建产物供运行时直跑）
+
+### 版本管理与忽略项
+
+- 包管理已统一为 **pnpm**（见 `package.json` 的 `packageManager`）。
+- `.gitignore` 已忽略：`node_modules`、`/src-tauri/target/`、`/src-tauri/gen/`、`/.codebuddy/`、`.vscode`（保留 `extensions.json`）、`docs/`、`got-up/`、`.superpowers/`、`.worktrees/`。
+  - `docs/`、`got-up/`、`.superpowers/`、`.worktrees/` 此前已被跟踪，需执行 `git rm --cached -r <目录>` 后提交，忽略才会生效（请勿误提交这些目录）。
 
 ## 许可证
 
