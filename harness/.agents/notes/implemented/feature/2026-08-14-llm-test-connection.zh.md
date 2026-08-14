@@ -12,7 +12,7 @@ Models 页中已配置的提供方在第一个轮次之前都无法被信任：�
 
 新增 `llm.testConnection` RPC，端到端镜像 `llm.discoverModels` 全链路——契约、handler 与客户端接线——并由 Models 页每行按钮驱动。
 
-**wire 契约。** `testConnection({ route, model })` 成功时返回 `{ latencyMs }`；任何失败都是 `llm-test-failed` 错误，其 message 是被分类的适配器文本，details 只含 `{ provider, model }`，绝不携带凭据。请求载荷不含任何 key——适配器在内部解析已存储的凭据——且什么都不写入：不产生任何配置或凭据变更。与 [draft-provider-endpoint-interrogation](2026-08-04-draft-provider-endpoint-interrogation.md) 中 `model-discovery-failed` 的纪律一致，失败 details 只重复调用方已发送的内容。该方法以与 `llm.discoverModels` 相同的围栏与理由加入 `dsh-client-connection` 的 `PRIVILEGED_METHODS`：它会携带已存储的凭据发起模型请求，并可探测任意已配置端点。
+**wire 契约。** `testConnection({ route, model })` 成功时返回 `{ latencyMs }`；任何失败都是 `llm-test-failed` 错误，其 message 是被分类的适配器文本，details 只含 `{ provider, model }`，绝不携带凭据。请求载荷不含任何 key——适配器在内部解析已存储的凭据——且什么都不写入：不产生任何配置或凭据变更。与 [draft-provider-endpoint-interrogation](../architecture/2026-08-04-draft-provider-endpoint-interrogation.md) 中 `model-discovery-failed` 的纪律一致，失败 details 只重复调用方已发送的内容。该方法以与 `llm.discoverModels` 相同的围栏与理由加入 `dsh-client-connection` 的 `PRIVILEGED_METHODS`：它会携带已存储的凭据发起模型请求，并可探测任意已配置端点。
 
 **七处接线** 让方法跨越整个栈：`LlmApi['testConnection']` 签名（含其 "Nothing is written" 风格的 JSDoc）、zod 请求/值 schema、`RpcMethodMap` 注册、`RpcErrorDetailsMap` 错误码与错误 schema 分支、`UNARY_ROUTES` 条目、客户端（`IApiClient`、`UNARY_VALUE_SCHEMAS`、`AbstractApiClient`），以及特权围栏条目。任何一处遗漏都是编译错误，Task 1 正是据此验证接线。
 
