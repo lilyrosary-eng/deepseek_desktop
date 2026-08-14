@@ -1,15 +1,16 @@
-# DeepSeek 桌面版 —— 统一打包入口（Windows 上运行）
-# 用法：
-#   pwsh scripts/build.ps1 windows     # 直接在 Windows 上打 nsis 包
-#   pwsh scripts/build.ps1 linux       # 通过 WSL2 调用 scripts/build-linux.sh
-#   pwsh scripts/build.ps1 macos       # 通过 WSL2 调用 scripts/build-macos.sh
-#   pwsh scripts/build.ps1             # 不带参数默认打 windows
+﻿# DeepSeek desktop - unified packaging entry (run on Windows)
+# Usage:
+#   powershell -ExecutionPolicy Bypass -File scripts/build.ps1 windows   # build nsis locally
+#   powershell -ExecutionPolicy Bypass -File scripts/build.ps1 linux     # via WSL2 -> build-linux.sh
+#   powershell -ExecutionPolicy Bypass -File scripts/build.ps1 macos     # via WSL2 -> build-macos.sh
+#   powershell -ExecutionPolicy Bypass -File scripts/build.ps1           # default: windows
 #
-# 说明：
-#   - windows 目标在本机 PowerShell 直接执行 build-windows.ps1。
-#   - linux / macos 目标需要本机已安装并初始化 WSL2（wsl --install），
-#     且 WSL 发行版内已配置好对应平台的构建依赖与 pnpm/node。
-#     WSL 内打 macOS 包理论可行（交叉工具链复杂），通常仍建议在真实 Mac 上跑。
+# Notes:
+#   - windows target builds nsis directly via build-windows.ps1.
+#   - linux / macos targets require WSL2 installed and initialized (wsl --install),
+#     with the matching platform build deps and pnpm/node configured inside WSL.
+#     Building macOS bundles inside WSL needs a macOS cross toolchain and is usually
+#     done on a real Mac instead.
 
 param(
     [Parameter(Position = 0)]
@@ -21,18 +22,29 @@ $ErrorActionPreference = "Stop"
 $ROOT = Resolve-Path "$PSScriptRoot/.."
 $SCRIPTS = Resolve-Path "$PSScriptRoot"
 
+# Log: dispatch entry log goes to the matching platform category folder
+# (detailed build logs are written by each sub-script)
+$LOG_DIR = Join-Path $SCRIPTS ("logs/" + $Target)
+if (-not (Test-Path $LOG_DIR)) { New-Item -ItemType Directory -Path $LOG_DIR -Force | Out-Null }
+$LOG_FILE = Join-Path $LOG_DIR ("dispatch-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
+Start-Transcript -Path $LOG_FILE -Append | Out-Null
+Write-Host "==> Dispatch log: $LOG_FILE"
+
 switch ($Target) {
     "windows" {
-        Write-Host "==> [windows] 本机 PowerShell 打包"
+        Write-Host "==> [windows] local PowerShell build"
         & "$SCRIPTS/build-windows.ps1"
     }
     "linux" {
-        Write-Host "==> [linux] 通过 WSL2 调用 build-linux.sh"
-        wsl -- bash -c "cd '$ROOT' && bash scripts/build-linux.sh"
+        $WSL_ROOT = (wsl wslpath -u "$ROOT" 2>$null).Trim()
+        Write-Host "==> [linux] calling build-linux.sh via WSL2"
+        wsl -- bash -c "cd '$WSL_ROOT' && bash scripts/build-linux.sh"
     }
     "macos" {
-        Write-Host "==> [macos] 通过 WSL2 调用 build-macos.sh"
-        Write-Host "    注意：WSL 内打 macOS 包需要 macOS 交叉工具链，通常建议在真实 Mac 上运行 scripts/build-macos.sh"
-        wsl -- bash -c "cd '$ROOT' && bash scripts/build-macos.sh"
+        $WSL_ROOT = (wsl wslpath -u "$ROOT" 2>$null).Trim()
+        Write-Host "==> [macos] calling build-macos.sh via WSL2"
+        Write-Host "    Note: building macOS bundles inside WSL needs a macOS cross toolchain; a real Mac is recommended" -ForegroundColor Yellow
+        wsl -- bash -c "cd '$WSL_ROOT' && bash scripts/build-macos.sh"
     }
 }
+Stop-Transcript | Out-Null

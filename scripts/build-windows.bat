@@ -2,8 +2,27 @@
 REM DeepSeek 桌面版 —— Windows 打包脚本（cmd 版）
 REM 用法：在仓库根目录双击或执行  scripts\build-windows.bat
 REM 产物：target\release\bundle\nsis\*.exe
+REM 日志：scripts\logs\Windows\build-YYYYMMDD-HHMMSS.log
 
 setlocal
+set "ROOT=%~dp0.."
+for /f "tokens=1-3 delims=/ " %%a in ('date /t') do set "D=%%c%%a%%b"
+for /f "tokens=1-2 delims=:." %%a in ("%time: =0%") do set "T=%%a%%b"
+set "LOGDIR=%~dp0logs\Windows"
+if not exist "%LOGDIR%" mkdir "%LOGDIR%"
+set "LOG=%LOGDIR%\build-%D%-%T%.log"
+
+REM 若尚未重定向到日志，则重新以自身重定向启动（保证日志完整捕获）
+if not defined REENTRY (
+    set "REENTRY=1"
+    call :run > "%LOG%" 2>&1
+    echo ==^> 日志已写入: %LOG%
+    echo ==^> 以下为日志内容：
+    type "%LOG%"
+    goto :eof
+)
+
+:run
 set "ROOT=%~dp0.."
 echo ==^> 仓库根目录: %ROOT%
 

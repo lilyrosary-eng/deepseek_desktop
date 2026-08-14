@@ -1,18 +1,37 @@
-# DeepSeek 桌面版 —— Windows 打包脚本
-# 用法：在仓库根目录执行  pwsh scripts/build-windows.ps1
-# 产物：target/release/bundle/nsis/*.exe
+﻿# DeepSeek desktop - Windows packaging script
+# Usage: in repo root run  powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
+# Output: target/release/bundle/nsis/*.exe
 
 $ErrorActionPreference = "Stop"
 
+# Log: redirect to scripts/logs/Windows/, timestamped, also shown on console
+$LOG_DIR = Join-Path $PSScriptRoot "logs/Windows"
+if (-not (Test-Path $LOG_DIR)) { New-Item -ItemType Directory -Path $LOG_DIR -Force | Out-Null }
+$LOG_FILE = Join-Path $LOG_DIR ("build-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
+Start-Transcript -Path $LOG_FILE -Append | Out-Null
+
 $ROOT = Resolve-Path "$PSScriptRoot/.."
-Write-Host "==> 仓库根目录: $ROOT"
+Write-Host "==> Repo root: $ROOT"
+Write-Host "==> Log file: $LOG_FILE"
 
-# 1. 启用 Corepack 以锁定 pnpm 版本（package.json 中 packageManager: pnpm@9.12.0）
-Write-Host "==> 启用 Corepack"
-corepack enable
+# 1. Ensure pnpm is available (package.json pins pnpm@9.12.0 via corepack)
+Write-Host "==> Ensuring pnpm is available"
+if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
+    Write-Host "    pnpm not found; trying corepack, then npm global install"
+    if (Get-Command corepack -ErrorAction SilentlyContinue) {
+        corepack enable
+        corepack prepare pnpm@9.12.0 --activate
+    } elseif (Get-Command npm -ErrorAction SilentlyContinue) {
+        npm i -g pnpm@9.12.0
+    } else {
+        Write-Host "    ERROR: neither pnpm, corepack nor npm found. Install Node.js + pnpm first." -ForegroundColor Red
+        Stop-Transcript | Out-Null
+        exit 1
+    }
+}
 
-# 2. 构建内置 Harness（仅首次或 harness 变更后必需）
-Write-Host "==> 构建 Harness"
+# 2. Build the bundled Harness (only needed first time or after harness changes)
+Write-Host "==> Building Harness"
 Push-Location "$ROOT/harness"
 try {
     pnpm install
@@ -22,8 +41,8 @@ finally {
     Pop-Location
 }
 
-# 3. 安装桌面壳依赖
-Write-Host "==> 安装桌面壳依赖"
+# 3. Install desktop shell dependencies
+Write-Host "==> Installing desktop shell dependencies"
 Push-Location "$ROOT"
 try {
     pnpm install
@@ -32,8 +51,9 @@ finally {
     Pop-Location
 }
 
-# 4. 打包 Windows 安装包（nsis）
-Write-Host "==> 打包 Windows (nsis)"
+# 4. Build Windows installer (nsis)
+Write-Host "==> Building Windows (nsis)"
 pnpm tauri build --bundles nsis
 
-Write-Host "==> 完成。产物位于 target/release/bundle/nsis/"
+Write-Host "==> Done. Bundles are in target/release/bundle/nsis/"
+Stop-Transcript | Out-Null

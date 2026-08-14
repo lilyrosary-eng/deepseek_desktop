@@ -12,6 +12,14 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+# 日志：重定向到 scripts/logs/Linux/，按时间戳命名，同时输出到控制台
+LOG_DIR="$ROOT/scripts/logs/Linux"
+mkdir -p "$LOG_DIR"
+LOG_FILE="$LOG_DIR/build-$(date +%Y%m%d-%H%M%S).log"
+exec > >(tee -a "$LOG_FILE") 2>&1
+echo "==> 日志文件: $LOG_FILE"
+
 echo "==> 仓库根目录: $ROOT"
 
 # 1. 启用 Corepack 以锁定 pnpm 版本（package.json 中 packageManager: pnpm@9.12.0）
