@@ -24,6 +24,19 @@
 
 > 安装依赖时若提示 `packageManager` 版本不符，请先 `corepack enable` 启用 Corepack，它会自动拉取对应的 pnpm 版本。
 
+### Linux 构建依赖
+
+Tauri v2 在 Linux 上依赖系统 WebView 与 GTK 运行库，构建前需在发行版上安装（Ubuntu / Debian 示例）：
+
+```bash
+sudo apt update
+sudo apt install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+```
+
+- 其他发行版：Fedora 用 `dnf install webkit2gtk4.1-devel gtk3-devel`（包名略有差异）；Arch 用 `pacman -S webkit2gtk-4.1 gtk3 libappindicator-gtk3 librsvg`。
+- Debian/Ubuntu 22.04 默认仍提供 `webkit2gtk-4.0`；本项目按 Tauri v2 默认要求 `4.1`，请确保系统源包含对应版本（22.04 需启用 `jammy-updates` 或升级到 24.04）。
+- `tauri.conf.json` 已声明 `bundle.targets: ["nsis", "deb", "rpm", "appimage"]`，构建时会按当前平台只生成受支持的包（Windows 出 nsis，Linux 出 deb / rpm / appimage）。
+
 ## 本地运行
 
 1. 安装并构建 Harness（仅首次或 harness 变更后需要）：
@@ -52,6 +65,10 @@
    ```bash
    pnpm tauri build
    ```
+
+   - Windows：生成 `target/release/bundle/nsis/*.exe` 安装包。
+   - Linux：生成 `target/release/bundle/deb/*.deb`、`rpm/*.rpm`、`appimage/*.AppImage`（依赖系统库见上文「Linux 构建依赖」）。
+   - 仅构建某个包可用 `--bundles` 指定，例如 `pnpm tauri build --bundles deb appimage`。
 
 ### 环境变量
 
