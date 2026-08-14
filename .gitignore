@@ -27,10 +27,7 @@ dist-ssr
 /src-tauri/target/
 /src-tauri/gen/
 /.codebuddy/
-/.vscode/
 /.worktrees/
-yes
-
 got-up/
 .superpowers/
 docs/
