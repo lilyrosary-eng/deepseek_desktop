@@ -35,7 +35,19 @@ sudo apt install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-
 
 - 其他发行版：Fedora 用 `dnf install webkit2gtk4.1-devel gtk3-devel`（包名略有差异）；Arch 用 `pacman -S webkit2gtk-4.1 gtk3 libappindicator-gtk3 librsvg`。
 - Debian/Ubuntu 22.04 默认仍提供 `webkit2gtk-4.0`；本项目按 Tauri v2 默认要求 `4.1`，请确保系统源包含对应版本（22.04 需启用 `jammy-updates` 或升级到 24.04）。
-- `tauri.conf.json` 已声明 `bundle.targets: ["nsis", "deb", "rpm", "appimage"]`，构建时会按当前平台只生成受支持的包（Windows 出 nsis，Linux 出 deb / rpm / appimage）。
+- `tauri.conf.json` 已声明 `bundle.targets: ["nsis", "deb", "rpm", "appimage", "app", "dmg"]`，构建时会按当前平台只生成受支持的包（Windows 出 nsis，Linux 出 deb / rpm / appimage，macOS 出 app / dmg）。
+
+### macOS 构建依赖
+
+Tauri v2 在 macOS 上依赖系统 Clang / Xcode 命令行工具与 WebKit，构建前需准备：
+
+```bash
+xcode-select --install
+```
+
+- 需 macOS 10.15 及以上（本项目 `bundle.macOS.minimumSystemVersion` 已设为 `10.15`）。
+- 未配置苹果开发者账号时，`tauri.conf.json` 的 `bundle.macOS.signingIdentity` 设为 `"-"` 进行临时自签名，可让本地构建出的 `.app` / `.dmg` 正常打开而不报「文件已损坏」。但分发给他人仍建议走正式开发者签名 + 公证（Notarization），否则他人下载会因 Gatekeeper 拦截。
+- 注意架构差异：Apple Silicon（arm64）与 Intel（x64）需分别对应构建，或在本机用 `pnpm tauri build --target universal-apple-darwin` 产出通用二进制（耗时更长）。
 
 ## 本地运行
 
@@ -68,7 +80,8 @@ sudo apt install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-
 
    - Windows：生成 `target/release/bundle/nsis/*.exe` 安装包。
    - Linux：生成 `target/release/bundle/deb/*.deb`、`rpm/*.rpm`、`appimage/*.AppImage`（依赖系统库见上文「Linux 构建依赖」）。
-   - 仅构建某个包可用 `--bundles` 指定，例如 `pnpm tauri build --bundles deb appimage`。
+   - macOS：生成 `target/release/bundle/macos/*.app`、`dmg/*.dmg`（依赖见上文「macOS 构建依赖」）。
+   - 仅构建某个包可用 `--bundles` 指定，例如 `pnpm tauri build --bundles deb appimage dmg`。
 
 ### 环境变量
 

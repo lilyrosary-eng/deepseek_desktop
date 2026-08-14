@@ -14,7 +14,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "deb", "rpm", "appimage"],
+    "targets": ["nsis", "deb", "rpm", "appimage", "app", "dmg"],
     "category": "Utility",
     "icon": [
       "icons/32x32.png",
@@ -33,6 +33,11 @@
           "libjavascriptcoregtk-4.1-0"
         ]
       }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15",
+      "hardenedRuntime": true,
+      "signingIdentity": "-"
     }
   }
 }
