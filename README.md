@@ -1,53 +1,71 @@
 # DeepSeek 桌面版
 
-仅一行网址，轻量高效
-
-DeepSeek 桌面版是一个基于 Tauri 构建的轻量级桌面客户端，帮助你将 DeepSeek 的在线聊天体验以原生桌面应用的方式打开使用。
+基于 Tauri 构建的 DeepSeek 桌面客户端，内置 DeepSeek Harness（dsh）本地服务，并可一键切换到官方网页对话。
 
 ## 项目简介
 
-这个项目通过 Tauri 将 DeepSeek 网页端包装为桌面应用，具备以下特点：
+本项目是一个 Tauri 桌面壳，启动时自动拉起本地 DeepSeek Harness 服务并导航到其 Web UI（默认 `http://127.0.0.1:3080`）。应用内置一个悬浮模式切换器，可在 Harness 模式与官方网页对话模式（`chat.deepseek.com`）之间快速切换。
 
-- 以独立窗口运行，方便快速打开
-- 支持常见桌面窗口体验，如调整大小、居中显示等
-- 基于现代前端与 Rust 后端，兼顾轻量和稳定性
-- 适合希望把 DeepSeek 体验固定在桌面环境中的用户
-
-> 说明：本项目并不提供 DeepSeek 服务本身，而是将官方网页端以桌面应用形式嵌入到本地窗口中使用。
+> 说明：本项目不提供 DeepSeek 服务本身；Harness 为本机运行的本地服务，网页对话模式访问官方网页端。
 
 ## 功能特点
 
-- 简洁的桌面入口
-- 直接访问 DeepSeek 对话界面
-- 可作为日常工作或学习场景下的快速入口
+- **Harness 模式**：自动启动内置 DeepSeek Harness（`harness/`），首次导航前探测端口就绪（60s 超时），失败时回退到官方网页对话
+- **快速启动**：直跑 Harness 预编译产物（`apps/cli/lib/bin.js`），冷启动约 2.2s，优于 tsx 源码路径（约 14.5s）
+- **模式切换**：悬浮按钮 + 抽屉式 UI，随时在 Harness 与网页对话之间切换，并显示 Harness 运行状态（启动中 / 运行中 / 启动失败）
+- **多窗口**：拦截网页中的 `window.open` / `target="_blank"`，在独立小窗口中打开
+- **退出清理**：应用退出时自动终止 Harness 进程树（Windows 下使用 `taskkill /T /F`）
 
 ## 开发环境要求
 
-- Node.js 18 或更高版本
+- Node.js `^22.19` 或 `>=24`
 - pnpm
 - Rust 工具链（用于 Tauri 构建）
 
 ## 本地运行
 
-1. 安装依赖：
+1. 安装并构建 Harness（仅首次或 harness 变更后需要）：
+
+   ```bash
+   cd harness
+   pnpm install
+   pnpm run build
+   cd ..
+   ```
+
+2. 安装桌面壳依赖：
+
    ```bash
    pnpm install
    ```
 
-2. 启动开发版应用：
+3. 启动开发版应用：
+
    ```bash
    pnpm tauri dev
    ```
 
-3. 打包生成安装文件：
+4. 打包生成安装文件：
+
    ```bash
    pnpm tauri build
    ```
 
+### 环境变量
+
+- `DSH_HARNESS_DIR`：指定 Harness 目录，默认取仓库根目录下的 `harness/`
+
+### 日志
+
+- Harness 日志写入应用日志目录下的 `harness.log`（可通过 `app.logDir()` 定位）
+
 ## 项目结构
 
-- src：前端页面与静态资源
-- src-tauri：Tauri 配置、Rust 后端与打包设置
+- `src`：前端页面与注入式外壳 UI（`shell-ui.js`）
+- `src-tauri`：Tauri 配置、Rust 后端与打包设置
+  - `src/lib.rs`：窗口创建、Harness 启动编排、弹出窗口处理
+  - `src/harness.rs`：Harness 进程管理（端口探测 / 启动 / 进程树清理）
+- `harness`：内置 DeepSeek Harness 源码（vendored，构建产物供运行时直跑）
 
 ## 许可证
 
