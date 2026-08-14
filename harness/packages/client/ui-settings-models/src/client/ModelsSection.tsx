@@ -185,6 +185,10 @@ function Loaded({ injected }: { injected: ModelsSectionInjected }): ReactNode {
   const [savedTarget, setSavedTarget] = useState<ProviderIdentity | undefined>(undefined)
   const [declaring, setDeclaring] = useState(false)
   const [dismissedSetup, setDismissedSetup] = useState<ReadonlySet<string>>(() => new Set())
+  const [testBusy, setTestBusy] = useState<string | undefined>(undefined)
+  const [testPick, setTestPick] = useState<string | undefined>(undefined)
+  const [testCandidates, setTestCandidates] = useState<string[]>([])
+  const [testMessage, setTestMessage] = useState<{ provider: string; ok: boolean; text: string } | undefined>(undefined)
 
   const announceSaved = (target: ProviderIdentity): void => {
     // Announced only once the refreshed directory is in the snapshot the
@@ -232,6 +236,62 @@ function Loaded({ injected }: { injected: ModelsSectionInjected }): ReactNode {
         setDeleteTarget(undefined)
       })
       .finally(() => { setDeleting(false) })
+  }
+
+  /**
+   * Open the model picker for one provider row: resolve its configured models
+   * from the host catalog, or land the row on a message when nothing can be
+   * tested. The picker is one row's own, keyed by the provider it was opened
+   * for.
+   * @param provider - the provider route the picker will test.
+   */
+  const openTestPicker = async (provider: string): Promise<void> => {
+    setTestMessage(undefined)
+    setTestPick(undefined)
+    try {
+      const response = await api.llm.models({})
+      if (!response.result.ok) {
+        setTestMessage({ provider, ok: false, text: response.result.error.message })
+        return
+      }
+      const group = response.result.value.groups.find(g => g.id === provider)
+      const ids = (group?.models ?? []).map(model => model.id)
+      if (ids.length === 0) {
+        setTestMessage({ provider, ok: false, text: t('testNoModels') })
+        return
+      }
+      setTestCandidates(ids)
+      setTestPick(provider)
+    } catch (error) {
+      setTestMessage({ provider, ok: false, text: messageOf(error) })
+    }
+  }
+
+  /**
+   * Run one probe for a provider and model, and park the row on the measured
+   * latency or the classified failure. The row button stays busy for the
+   * whole call so a second probe cannot stack onto the first.
+   * @param provider - the provider route being tested.
+   * @param model - the model id to probe.
+   */
+  const runTestConnection = async (provider: string, model: string): Promise<void> => {
+    setTestPick(undefined)
+    setTestBusy(provider)
+    setTestMessage(undefined)
+    try {
+      const response = await api.llm.testConnection({ route: provider, model })
+      setTestMessage({
+        provider,
+        ok: response.result.ok,
+        text: response.result.ok
+          ? t('testSuccess').replace('{model}', model).replace('{ms}', String(response.result.value.latencyMs))
+          : response.result.error.message,
+      })
+    } catch (error) {
+      setTestMessage({ provider, ok: false, text: messageOf(error) })
+    } finally {
+      setTestBusy(undefined)
+    }
   }
 
   if (state.status === 'idle') void controller.load()
@@ -345,6 +405,14 @@ function Loaded({ injected }: { injected: ModelsSectionInjected }): ReactNode {
                   <button
                     type="button"
                     className={styles['secondaryButton']}
+                    disabled={testBusy === row.entry.provider}
+                    onClick={() => { void openTestPicker(row.entry.provider) }}
+                  >
+                    {testBusy === row.entry.provider ? t('testing') : t('testConnection')}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles['secondaryButton']}
                     aria-label={providerCopy(t('editProvider'), target)}
                     onClick={() => {
                       setSavedTarget(undefined)
@@ -377,6 +445,33 @@ function Loaded({ injected }: { injected: ModelsSectionInjected }): ReactNode {
                     : null}
                 </span>
               </div>
+              {testPick === row.entry.provider ? (
+                <div className={styles['testPicker']}>
+                  <span>{t('testPickModels')}</span>
+                  {testCandidates.map(model => (
+                    <button
+                      key={model}
+                      type="button"
+                      className={styles['secondaryButton']}
+                      onClick={() => { void runTestConnection(row.entry.provider, model) }}
+                    >
+                      {model}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className={styles['secondaryButton']}
+                    onClick={() => setTestPick(undefined)}
+                  >
+                    {t('testCancel')}
+                  </button>
+                </div>
+              ) : null}
+              {testMessage !== undefined && testMessage.provider === row.entry.provider ? (
+                <p className={testMessage.ok ? styles['testResultOk'] : styles['testResultError']}>
+                  {testMessage.ok ? `✓ ${testMessage.text}` : `✗ ${testMessage.text}`}
+                </p>
+              ) : null}
               {open
                 ? renderProviderEditor({
                   target,

@@ -140,12 +140,17 @@ function scriptedFace(overrides: {
   mutate?: ReturnType<typeof vi.fn>
   set?: ReturnType<typeof vi.fn>
   unset?: ReturnType<typeof vi.fn>
+  models?: ReturnType<typeof vi.fn>
+  testConnection?: ReturnType<typeof vi.fn>
 } = {}) {
   const update = overrides.update ?? vi.fn(() => Promise.resolve(ok(wireNamespaces()[2])))
   const replace = overrides.replace ?? vi.fn(() => Promise.resolve(ok(wireNamespaces()[2])))
   const mutate = overrides.mutate ?? vi.fn(() => Promise.resolve(ok(wireNamespaces()[2])))
   const set = overrides.set ?? vi.fn(() => Promise.resolve(ok({})))
   const unset = overrides.unset ?? vi.fn(() => Promise.resolve(ok({})))
+  const models = overrides.models ?? vi.fn(() => Promise.resolve(ok({ groups: [], failures: [] })))
+  const testConnection = overrides.testConnection
+    ?? vi.fn(() => Promise.resolve(ok({ latencyMs: 120 })))
   const face = {
     llm: {
       providers: vi.fn(() => Promise.resolve(ok({
@@ -158,7 +163,8 @@ function scriptedFace(overrides: {
           { provider: 'plain', displayName: 'plain', settingsNs: 'llm-plain', settingsPath: ['profiles', 'plain'], active: false },
         ],
       }))),
-      models: vi.fn(() => Promise.resolve(ok({ groups: [], failures: [] }))),
+      models,
+      testConnection,
     },
     settings: {
       describe: vi.fn(() => Promise.resolve(ok({ writable: true, hasDocument: false, namespaces: wireNamespaces() }))),
@@ -1330,6 +1336,118 @@ describe('ModelsSection', () => {
       { settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'openai'] },
     )
     expect(failure).toBe('connection lost')
+  })
+})
+
+describe('model test connection', () => {
+  /** The openai row's model catalog (the fixture row that is active and keyed). */
+  const OPENAI_MODELS = {
+    groups: [{ id: 'openai', name: 'openai', models: [{ id: 'openai-test-model' }] }],
+    failures: [],
+  }
+
+  /**
+   * The openai row's test button. Every configured row carries one, so the
+   * shared fixture would make an unqualified name query ambiguous.
+   */
+  function openaiTestButton(): HTMLElement {
+    const row = screen.getByText('openai').closest('li')
+    if (row === null) throw new Error('openai row missing')
+    return within(row).getByRole('button', { name: en.testConnection })
+  }
+
+  it('tests a picked model and shows the success line', async () => {
+    const testConnection = vi.fn(() => Promise.resolve(ok({ latencyMs: 137 })))
+    const models = vi.fn(() => Promise.resolve(ok(OPENAI_MODELS)))
+    await mountSection({ testConnection, models })
+    fireEvent.click(openaiTestButton())
+
+    // The picker lists the provider's configured models.
+    await screen.findByText(en.testPickModels)
+    fireEvent.click(screen.getByRole('button', { name: 'openai-test-model' }))
+
+    await waitFor(() => {
+      expect(testConnection).toHaveBeenCalledWith({ route: 'openai', model: 'openai-test-model' })
+    })
+    // The tests read the en dictionary, so the rendered line is English.
+    await screen.findByText(/Connection OK \(openai-test-model, 137 ms\)/)
+  })
+
+  it('shows the failure line when the host reports an error', async () => {
+    const testConnection = vi.fn(() => Promise.resolve(
+      fail('认证失败（API Key 被拒绝）', 'llm-test-failed'),
+    ))
+    const models = vi.fn(() => Promise.resolve(ok(OPENAI_MODELS)))
+    await mountSection({ testConnection, models })
+    fireEvent.click(openaiTestButton())
+    await screen.findByText(en.testPickModels)
+    fireEvent.click(screen.getByRole('button', { name: 'openai-test-model' }))
+
+    await screen.findByText(/认证失败（API Key 被拒绝）/)
+  })
+
+  it('disables the row button while a test is running', async () => {
+    let resolveTest: (value: RpcResponse<{ latencyMs: number }>) => void = () => {}
+    const testConnection = vi.fn(() => new Promise(resolve => { resolveTest = resolve }))
+    const models = vi.fn(() => Promise.resolve(ok(OPENAI_MODELS)))
+    await mountSection({ testConnection, models })
+    fireEvent.click(openaiTestButton())
+    await screen.findByText(en.testPickModels)
+    fireEvent.click(screen.getByRole('button', { name: 'openai-test-model' }))
+
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.testing }).disabled).toBe(true)
+    await act(async () => {
+      resolveTest(ok({ latencyMs: 1 }))
+      await Promise.resolve()
+    })
+  })
+
+  it('prompts to configure models when the provider lists none', async () => {
+    await mountSection()
+    fireEvent.click(openaiTestButton())
+
+    // The failure line carries a glyph prefix, so match within the text.
+    await screen.findByText(new RegExp(en.testNoModels))
+    expect(screen.queryByText(en.testPickModels)).toBeNull()
+  })
+
+  it('shows the wire failure when the models call itself fails', async () => {
+    const models = vi.fn(() => Promise.resolve(fail('连接失败：the host refused')))
+    await mountSection({ models })
+    fireEvent.click(openaiTestButton())
+
+    await screen.findByText(/连接失败：the host refused/)
+  })
+
+  it('shows the failure line when the models call itself rejects', async () => {
+    const models = vi.fn(() => Promise.reject(new Error('connection lost')))
+    await mountSection({ models })
+    fireEvent.click(openaiTestButton())
+
+    await screen.findByText(/connection lost/)
+  })
+
+  it('shows the failure line when the test call itself rejects', async () => {
+    const testConnection = vi.fn(() => Promise.reject(new Error('connection lost')))
+    const models = vi.fn(() => Promise.resolve(ok(OPENAI_MODELS)))
+    await mountSection({ testConnection, models })
+    fireEvent.click(openaiTestButton())
+    await screen.findByText(en.testPickModels)
+    fireEvent.click(screen.getByRole('button', { name: 'openai-test-model' }))
+
+    await screen.findByText(/connection lost/)
+  })
+
+  it('cancels the picker without calling the wire', async () => {
+    const testConnection = vi.fn(() => Promise.resolve(ok({ latencyMs: 120 })))
+    const models = vi.fn(() => Promise.resolve(ok(OPENAI_MODELS)))
+    await mountSection({ testConnection, models })
+    fireEvent.click(openaiTestButton())
+    await screen.findByText(en.testPickModels)
+    fireEvent.click(screen.getByRole('button', { name: en.testCancel }))
+
+    expect(screen.queryByText(en.testPickModels)).toBeNull()
+    expect(testConnection).not.toHaveBeenCalled()
   })
 })
 

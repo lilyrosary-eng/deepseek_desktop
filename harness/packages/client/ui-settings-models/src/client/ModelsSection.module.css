@@ -45,6 +45,28 @@
   color: var(--dsw-alias-state-success-primary);
 }
 
+/* The per-row model picker: one line under the row head, the candidate
+   capsules beside the prompt, Cancel last so the row always has an exit. */
+.testPicker {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.testResultOk {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.testResultError {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
 .rows {
   list-style: none;
   /* Extra air between the title/intro block and the first provider card. */

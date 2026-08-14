@@ -97,6 +97,12 @@ export const en = {
   onboardingSave: 'Save and continue',
   onboardingSaving: 'Saving…',
   keyRequired: 'Enter an API key to continue.',
+  testConnection: 'Test connection',
+  testing: 'Testing\u2026',
+  testPickModels: 'Pick a model to test:',
+  testNoModels: 'Configure models before testing.',
+  testSuccess: 'Connection OK ({model}, {ms} ms)',
+  testCancel: 'Cancel',
 }
 
 /** The settings.models namespace key union. */
@@ -197,4 +203,10 @@ export const zh: { [Key in keyof typeof en]: string } = {
   onboardingSave: '保存并继续',
   onboardingSaving: '保存中…',
   keyRequired: '请输入 API 密钥后继续。',
+  testConnection: '测试连线',
+  testing: '测试中\u2026',
+  testPickModels: '选择要测试的模型：',
+  testNoModels: '请先配置模型，再测试连线。',
+  testSuccess: '连接成功（{model}，耗时 {ms} ms）',
+  testCancel: '取消',
 }
