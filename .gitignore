@@ -28,4 +28,5 @@ dist-ssr
 /src-tauri/gen/
 /.codebuddy/
 /.vscode/
+/.worktrees/
 yes
