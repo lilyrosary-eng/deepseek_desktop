@@ -30,15 +30,15 @@
       :host { all: initial; }
       * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
       #btn {
-        position: fixed; top: 12px; right: 12px; z-index: 2147483647;
-        width: 48px; height: 48px; border-radius: 50%; border: none; cursor: pointer;
+        position: fixed; top: 64px; right: 12px; z-index: 2147483647;
+        width: 40px; height: 40px; border-radius: 50%; border: none; cursor: pointer;
         background: rgba(20, 20, 20, 0.55); color: #fff;
         display: flex; align-items: center; justify-content: center;
         box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
         transition: background 0.15s;
       }
       #btn:hover { background: rgba(20, 20, 20, 0.8); }
-      #btn svg { width: 24px; height: 24px; }
+      #btn svg { width: 20px; height: 20px; }
       #backdrop {
         position: fixed; inset: 0; z-index: 2147483646; background: rgba(0, 0, 0, 0.25);
         opacity: 0; pointer-events: none; transition: opacity 0.2s;
@@ -46,23 +46,28 @@
       #backdrop.show { opacity: 1; pointer-events: auto; }
       #drawer {
         position: fixed; top: 0; right: 0; height: 100%; width: 300px; z-index: 2147483647;
-        background: rgba(28, 28, 30, 0.96); color: #fff;
+        background: transparent; color: #fff;
         transform: translateX(100%); transition: transform 0.2s ease;
         padding: 20px 16px; display: flex; flex-direction: column; gap: 8px;
-        box-shadow: -4px 0 20px rgba(0, 0, 0, 0.3);
+        border-left: 1px solid rgba(255, 255, 255, 0.22);
+        box-shadow: -10px 0 50px rgba(0, 0, 0, 0.32);
       }
       #drawer.show { transform: translateX(0); }
       #title { font-size: 15px; font-weight: 600; margin: 0 0 12px; }
       .item {
         display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 10px;
-        cursor: pointer; border: none; background: transparent; color: #fff; text-align: left;
-        transition: background 0.15s;
+        cursor: pointer; border: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.06);
+        color: #fff; text-align: left;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+        transition: background 0.15s, border-color 0.15s, transform 0.12s;
       }
-      .item:hover { background: rgba(255, 255, 255, 0.08); }
-      .item.active { background: rgba(77, 144, 254, 0.25); outline: 1px solid rgba(77, 144, 254, 0.6); }
+      .item:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.18); transform: translateY(-1px); }
+      .item.active { background: rgba(77, 144, 254, 0.22); border-color: rgba(77, 144, 254, 0.6); box-shadow: 0 4px 14px rgba(77, 144, 254, 0.25); }
       .item .icon {
         width: 36px; height: 36px; border-radius: 8px; flex-shrink: 0;
-        display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.1);
+        display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.12);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
       }
       .item .icon svg { width: 20px; height: 20px; }
       .item .meta { flex: 1; min-width: 0; }
