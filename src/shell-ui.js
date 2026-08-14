@@ -140,5 +140,9 @@
 
   if (currentMode === 'harness') setStatus('ready');
   renderStatus();
-  document.body.appendChild(root);
+  if (document.body) {
+    document.body.appendChild(root);
+  } else {
+    document.addEventListener('DOMContentLoaded', () => document.body.appendChild(root));
+  }
 })();
