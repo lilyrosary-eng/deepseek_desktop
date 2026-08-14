@@ -86,6 +86,14 @@ export interface RpcErrorDetailsMap {
    * details name the endpoint asked, never the credential offered.
    */
   'model-discovery-failed': { settingsNs: string; baseURL?: string }
+  /**
+   * A one-token chat completion against a configured provider route did not
+   * succeed: the route has no adapter, the stored credential is missing or
+   * rejected, the endpoint was unreachable, or the provider answered with an
+   * error. The message is the classified adapter failure; the details name
+   * the route and model asked, never a credential.
+   */
+  'llm-test-failed': { provider: string; model: string }
   'title-invalid': { sessionId: SessionId }
   'fork-unavailable': { sessionId: SessionId }
   'subagent-parent-unavailable': { parentSessionId: SessionId }

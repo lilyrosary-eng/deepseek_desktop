@@ -116,6 +116,9 @@ const PRIVILEGED_METHODS = new Set([
   'credentials.set',
   'credentials.unset',
   'llm.discoverModels',
+  // Sends a model request using the stored credential and can probe any
+  // configured endpoint — same fence as discoverModels, same reason.
+  'llm.testConnection',
 ])
 
 /**

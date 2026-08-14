@@ -281,6 +281,9 @@ function fakeApi(overrides: Partial<{ muxFrames: MuxFrame[]; hostFrames: HostFra
       async discoverModels(request) {
         return { rpcId: request.rpcId, result: { ok: true, value: { models: [] } } }
       },
+      async testConnection(request) {
+        return { rpcId: request.rpcId, result: { ok: true, value: { latencyMs: 1 } } }
+      },
     },
     events: {
       mux: (_request, signal) => stream(muxFrames, signal),

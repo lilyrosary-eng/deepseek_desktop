@@ -62,3 +62,14 @@ export const llmDiscoverModelsRequestSchema = z.object({
 export const llmDiscoverModelsValueSchema = z.object({
   models: z.array(discoveredModelViewSchema),
 }) satisfies z.ZodType<Wire<ResponseValue<'llm.discoverModels'>>>
+
+/** llm.testConnection request payload. */
+export const llmTestConnectionRequestSchema = z.object({
+  route: z.string().min(1),
+  model: z.string().min(1),
+}) satisfies z.ZodType<Wire<RequestPayload<'llm.testConnection'>>>
+
+/** llm.testConnection response value. */
+export const llmTestConnectionValueSchema = z.object({
+  latencyMs: z.number().int().nonnegative(),
+}) satisfies z.ZodType<Wire<ResponseValue<'llm.testConnection'>>>

@@ -74,6 +74,20 @@ export interface LlmApi {
     }>,
     signal?: AbortSignal,
   ): Promise<RpcResponse<{ models: DiscoveredModelView[] }>>
+
+  /**
+   * Verify a configured provider route and model with one minimal request:
+   * a one-token chat completion through the provider's own adapter, using
+   * the stored credential. Nothing is written — the payload carries no key,
+   * and no configuration or credential changes result. The reply is the
+   * measured latency to first output; every failure is the user's next move,
+   * as a `llm-test-failed` error whose message is the classified adapter
+   * text and whose details name the route and model, never a credential.
+   */
+  testConnection(
+    request: RpcRequest<{ route: string; model: string }>,
+    signal?: AbortSignal,
+  ): Promise<RpcResponse<{ latencyMs: number }>>
 }
 
 /** Wire view of one model an interrogated endpoint advertises. */

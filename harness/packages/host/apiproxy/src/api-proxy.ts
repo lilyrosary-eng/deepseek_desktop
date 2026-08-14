@@ -3424,6 +3424,10 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           })
         }
       },
+
+      async testConnection() {
+        throw new Error('not implemented')
+      },
     },
 
     events: {
