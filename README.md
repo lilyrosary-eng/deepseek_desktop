@@ -83,6 +83,14 @@ xcode-select --install
    - macOS：生成 `target/release/bundle/macos/*.app`、`dmg/*.dmg`（依赖见上文「macOS 构建依赖」）。
    - 仅构建某个包可用 `--bundles` 指定，例如 `pnpm tauri build --bundles deb appimage dmg`。
 
+   仓库也提供一键打包脚本（按平台运行，**须在对应系统上执行**，因为 deb/rpm/AppImage 只能在 Linux 构建、app/dmg 只能在 macOS 构建，无法跨平台产出）：
+
+   - Windows（本地 nsis）：`powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1`
+   - Linux（deb / rpm / AppImage）：`bash scripts/build-linux.sh`
+   - macOS（app / dmg）：`bash scripts/build-macos.sh`
+
+   各脚本会自动启用 Corepack 锁定 pnpm 版本、构建内置 Harness、安装桌面壳依赖，并把完整构建日志写入 `scripts/logs/{Windows,Linux,Mac}/`。
+
 ### 环境变量
 
 - `DSH_HARNESS_DIR`：指定 Harness 目录，默认取仓库根目录下的 `harness/`
@@ -110,7 +118,7 @@ xcode-select --install
 
 - `src`：前端页面与注入式外壳 UI（`shell-ui.js`）
 - `src-tauri`：Tauri 配置、Rust 后端与打包设置
-  - `tauri.conf.json`：`withGlobalTauri: false`、`security.csp`（仅约束本地页）、`bundle.targets: ["nsis"]`；主窗口由 Rust 以 `WindowConfig` 创建（含 `dragDropEnabled: false`），不在配置中声明 `windows`
+  - `tauri.conf.json`：`withGlobalTauri: false`、`security.csp`（仅约束本地页）、`bundle.targets: ["nsis", "deb", "rpm", "appimage", "app", "dmg"]`（按当前平台只生成受支持的包）；主窗口由 Rust 以 `WindowConfig` 创建（含 `dragDropEnabled: false`），不在配置中声明 `windows`
   - `src/lib.rs`：窗口创建、Harness 启动编排、弹出窗口处理
   - `src/harness.rs`：Harness 进程管理（端口探测 / 启动 / 进程树清理）
 - `harness`：内置 DeepSeek Harness 源码（vendored，构建产物供运行时直跑）
