@@ -59,7 +59,7 @@ pub fn run() {
             }))
             .expect("invalid main window config");
 
-            let window = WebviewWindowBuilder::from_config(app, &win_conf)?
+            let _window = WebviewWindowBuilder::from_config(app, &win_conf)?
                 .initialization_script(SHELL_UI_JS)
                 .on_page_load(|window, payload| {
                     if payload.event() == PageLoadEvent::Finished {

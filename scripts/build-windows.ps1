@@ -35,7 +35,9 @@ Write-Host "==> Building Harness"
 Push-Location "$ROOT/harness"
 try {
     pnpm install
+    if ($LASTEXITCODE -ne 0) { throw "pnpm install (harness) failed" }
     pnpm run build
+    if ($LASTEXITCODE -ne 0) { throw "pnpm run build (harness) failed" }
 }
 finally {
     Pop-Location
@@ -46,6 +48,7 @@ Write-Host "==> Installing desktop shell dependencies"
 Push-Location "$ROOT"
 try {
     pnpm install
+    if ($LASTEXITCODE -ne 0) { throw "pnpm install (desktop shell) failed" }
 }
 finally {
     Pop-Location
@@ -54,6 +57,7 @@ finally {
 # 4. Build Windows installer (nsis)
 Write-Host "==> Building Windows (nsis)"
 pnpm tauri build --bundles nsis
+if ($LASTEXITCODE -ne 0) { throw "pnpm tauri build (nsis) failed" }
 
 Write-Host "==> Done. Bundles are in target/release/bundle/nsis/"
 Stop-Transcript | Out-Null
