@@ -1,16 +1,15 @@
 ﻿# DeepSeek desktop - unified packaging entry (run on Windows)
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File scripts/build.ps1 windows   # build nsis locally
-#   powershell -ExecutionPolicy Bypass -File scripts/build.ps1 linux     # via WSL2 -> build-linux.sh
-#   powershell -ExecutionPolicy Bypass -File scripts/build.ps1 macos     # via WSL2 -> build-macos.sh
+#   powershell -ExecutionPolicy Bypass -File scripts/build.ps1 linux     # prints Linux build steps
+#   powershell -ExecutionPolicy Bypass -File scripts/build.ps1 macos     # prints macOS build steps
 #   powershell -ExecutionPolicy Bypass -File scripts/build.ps1           # default: windows
 #
 # Notes:
 #   - windows target builds nsis directly via build-windows.ps1.
-#   - linux / macos targets require WSL2 installed and initialized (wsl --install),
-#     with the matching platform build deps and pnpm/node configured inside WSL.
-#     Building macOS bundles inside WSL needs a macOS cross toolchain and is usually
-#     done on a real Mac instead.
+#   - linux / macos targets run on Windows and only print the commands to run
+#     on the corresponding platform (Linux bundles need a Linux env; macOS bundles
+#     need a Mac). They do NOT call WSL automatically.
 
 param(
     [Parameter(Position = 0)]
@@ -23,8 +22,10 @@ $ROOT = Resolve-Path "$PSScriptRoot/.."
 $SCRIPTS = Resolve-Path "$PSScriptRoot"
 
 # Log: dispatch entry log goes to the matching platform category folder
-# (detailed build logs are written by each sub-script)
-$LOG_DIR = Join-Path $SCRIPTS ("logs/" + $Target)
+# (detailed build logs are written by each sub-script). Use the same
+# capitalized folder names as the per-platform scripts (Windows/Linux/Mac).
+$Category = switch ($Target) { "windows" { "Windows" } "linux" { "Linux" } "macos" { "Mac" } }
+$LOG_DIR = Join-Path $SCRIPTS ("logs/" + $Category)
 if (-not (Test-Path $LOG_DIR)) { New-Item -ItemType Directory -Path $LOG_DIR -Force | Out-Null }
 $LOG_FILE = Join-Path $LOG_DIR ("dispatch-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
 Start-Transcript -Path $LOG_FILE -Append | Out-Null
@@ -36,15 +37,12 @@ switch ($Target) {
         & "$SCRIPTS/build-windows.ps1"
     }
     "linux" {
-        $WSL_ROOT = (wsl wslpath -u "$ROOT" 2>$null).Trim()
-        Write-Host "==> [linux] calling build-linux.sh via WSL2"
-        wsl -- bash -c "cd '$WSL_ROOT' && bash scripts/build-linux.sh"
+        Write-Host "==> [linux] delegating to build-linux.ps1 (prints Linux build steps)"
+        & "$SCRIPTS/build-linux.ps1"
     }
     "macos" {
-        $WSL_ROOT = (wsl wslpath -u "$ROOT" 2>$null).Trim()
-        Write-Host "==> [macos] calling build-macos.sh via WSL2"
-        Write-Host "    Note: building macOS bundles inside WSL needs a macOS cross toolchain; a real Mac is recommended" -ForegroundColor Yellow
-        wsl -- bash -c "cd '$WSL_ROOT' && bash scripts/build-macos.sh"
+        Write-Host "==> [macos] delegating to build-macos.ps1 (prints macOS build steps)"
+        & "$SCRIPTS/build-macos.ps1"
     }
 }
 Stop-Transcript | Out-Null
