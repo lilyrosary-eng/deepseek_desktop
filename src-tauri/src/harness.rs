@@ -56,10 +56,23 @@ pub fn open_log_file(path: &Path) -> io::Result<File> {
 }
 
 pub fn spawn_harness(cwd: &Path, log: File) -> io::Result<Child> {
-    // pnpm 是 .cmd shim，CreateProcess 无法直接解析，须经 cmd /c 启动
-    let mut command = Command::new("cmd");
+    // 构建产物直跑：`pnpm dsh web` 走 tsx 源码路径（~14.5s 冷启动），
+    // 预编译的 apps/cli/lib/bin.js 仅需 ~2.2s。
+    let bin_js = cwd.join("apps").join("cli").join("lib").join("bin.js");
+    if !bin_js.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!(
+                "harness 构建产物缺失: {}（需先在 harness 目录执行 pnpm install && pnpm run build）",
+                bin_js.display()
+            ),
+        ));
+    }
+
+    let mut command = Command::new("node");
     command
-        .args(["/c", "pnpm", "dsh", "web"])
+        .arg(bin_js)
+        .arg("web")
         .current_dir(cwd)
         .stdout(log.try_clone()?)
         .stderr(log);
@@ -89,6 +102,17 @@ pub fn kill_process_tree(child: &mut Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spawn_harness_rejects_missing_build_artifact() {
+        let dir = std::env::temp_dir().join("dsh-no-bin-js");
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = open_log_file(&dir.join("harness.log")).unwrap();
+        let err = spawn_harness(&dir, log).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert!(err.to_string().contains("build"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn wait_for_port_true_when_listener_open() {
