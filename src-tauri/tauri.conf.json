@@ -7,10 +7,26 @@
     "frontendDist": "../src"
   },
   "app": {
-    "withGlobalTauri": false,
+    "withGlobalTauri": true,
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline';"
+      "csp": "default-src 'self'; img-src 'self' data: blob: filesystem:; style-src 'self' 'unsafe-inline';",
+      "capabilities": [
+        {
+          "identifier": "default",
+          "description": "Default capability for the main window",
+          "windows": ["main"],
+          "permissions": [
+            "core:default",
+            "dialog:allow-open",
+            "dialog:allow-save"
+          ]
+        }
+      ]
     }
+  },
+  "plugins": {
+    "dialog": {},
+    "fs": {}
   },
   "bundle": {
     "active": true,
