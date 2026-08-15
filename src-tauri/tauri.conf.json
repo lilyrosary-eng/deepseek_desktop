@@ -7,57 +7,20 @@
     "frontendDist": "../src"
   },
   "app": {
-    "withGlobalTauri": true,
+    "withGlobalTauri": false,
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob: filesystem:; style-src 'self' 'unsafe-inline';",
-      "capabilities": [
-        {
-          "identifier": "default",
-          "description": "Allow Tauri commands from local app, harness (127.0.0.1:3080) and external DeepSeek chat page",
-          "windows": ["main"],
-          "local": true,
-          "remote": {
-            "urls": [
-              "http://127.0.0.1:3080*",
-              "https://chat.deepseek.com*"
-            ]
-          },
-          "permissions": [
-            "core:default",
-            "dialog:allow-open",
-            "dialog:allow-save",
-            "dialog:allow-message"
-          ]
-        }
-      ]
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline';"
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "deb", "rpm", "appimage", "app", "dmg"],
-    "category": "Utility",
+    "targets": ["nsis"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ],
-    "linux": {
-      "deb": {
-        "depends": [
-          "libwebkit2gtk-4.1-0",
-          "libgtk-3-0",
-          "libayatana-appindicator3-1",
-          "librsvg2-2",
-          "libjavascriptcoregtk-4.1-0"
-        ]
-      }
-    },
-    "macOS": {
-      "minimumSystemVersion": "10.15",
-      "hardenedRuntime": true,
-      "signingIdentity": "-"
-    }
+    ]    
   }
 }

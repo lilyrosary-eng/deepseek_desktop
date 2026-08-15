@@ -24,31 +24,6 @@
 
 > 安装依赖时若提示 `packageManager` 版本不符，请先 `corepack enable` 启用 Corepack，它会自动拉取对应的 pnpm 版本。
 
-### Linux 构建依赖
-
-Tauri v2 在 Linux 上依赖系统 WebView 与 GTK 运行库，构建前需在发行版上安装（Ubuntu / Debian 示例）：
-
-```bash
-sudo apt update
-sudo apt install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
-```
-
-- 其他发行版：Fedora 用 `dnf install webkit2gtk4.1-devel gtk3-devel`（包名略有差异）；Arch 用 `pacman -S webkit2gtk-4.1 gtk3 libappindicator-gtk3 librsvg`。
-- Debian/Ubuntu 22.04 默认仍提供 `webkit2gtk-4.0`；本项目按 Tauri v2 默认要求 `4.1`，请确保系统源包含对应版本（22.04 需启用 `jammy-updates` 或升级到 24.04）。
-- `tauri.conf.json` 已声明 `bundle.targets: ["nsis", "deb", "rpm", "appimage", "app", "dmg"]`，构建时会按当前平台只生成受支持的包（Windows 出 nsis，Linux 出 deb / rpm / appimage，macOS 出 app / dmg）。
-
-### macOS 构建依赖
-
-Tauri v2 在 macOS 上依赖系统 Clang / Xcode 命令行工具与 WebKit，构建前需准备：
-
-```bash
-xcode-select --install
-```
-
-- 需 macOS 10.15 及以上（本项目 `bundle.macOS.minimumSystemVersion` 已设为 `10.15`）。
-- 未配置苹果开发者账号时，`tauri.conf.json` 的 `bundle.macOS.signingIdentity` 设为 `"-"` 进行临时自签名，可让本地构建出的 `.app` / `.dmg` 正常打开而不报「文件已损坏」。但分发给他人仍建议走正式开发者签名 + 公证（Notarization），否则他人下载会因 Gatekeeper 拦截。
-- 注意架构差异：Apple Silicon（arm64）与 Intel（x64）需分别对应构建，或在本机用 `pnpm tauri build --target universal-apple-darwin` 产出通用二进制（耗时更长）。
-
 ## 本地运行
 
 1. 安装并构建 Harness（仅首次或 harness 变更后需要）：
@@ -78,19 +53,6 @@ xcode-select --install
    pnpm tauri build
    ```
 
-   - Windows：生成 `target/release/bundle/nsis/*.exe` 安装包。
-   - Linux：生成 `target/release/bundle/deb/*.deb`、`rpm/*.rpm`、`appimage/*.AppImage`（依赖系统库见上文「Linux 构建依赖」）。
-   - macOS：生成 `target/release/bundle/macos/*.app`、`dmg/*.dmg`（依赖见上文「macOS 构建依赖」）。
-   - 仅构建某个包可用 `--bundles` 指定，例如 `pnpm tauri build --bundles deb appimage dmg`。
-
-   仓库也提供一键打包脚本（按平台运行，**须在对应系统上执行**，因为 deb/rpm/AppImage 只能在 Linux 构建、app/dmg 只能在 macOS 构建，无法跨平台产出）：
-
-   - Windows（本地 nsis）：`powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1`
-   - Linux（deb / rpm / AppImage）：`bash scripts/build-linux.sh`
-   - macOS（app / dmg）：`bash scripts/build-macos.sh`
-
-   各脚本会自动启用 Corepack 锁定 pnpm 版本、构建内置 Harness、安装桌面壳依赖，并把完整构建日志写入 `scripts/logs/{Windows,Linux,Mac}/`。
-
 ### 环境变量
 
 - `DSH_HARNESS_DIR`：指定 Harness 目录，默认取仓库根目录下的 `harness/`
@@ -118,7 +80,7 @@ xcode-select --install
 
 - `src`：前端页面与注入式外壳 UI（`shell-ui.js`）
 - `src-tauri`：Tauri 配置、Rust 后端与打包设置
-  - `tauri.conf.json`：`withGlobalTauri: false`、`security.csp`（仅约束本地页）、`bundle.targets: ["nsis", "deb", "rpm", "appimage", "app", "dmg"]`（按当前平台只生成受支持的包）；主窗口由 Rust 以 `WindowConfig` 创建（含 `dragDropEnabled: false`），不在配置中声明 `windows`
+  - `tauri.conf.json`：`withGlobalTauri: false`、`security.csp`（仅约束本地页）、`bundle.targets: ["nsis"]`；主窗口由 Rust 以 `WindowConfig` 创建（含 `dragDropEnabled: false`），不在配置中声明 `windows`
   - `src/lib.rs`：窗口创建、Harness 启动编排、弹出窗口处理
   - `src/harness.rs`：Harness 进程管理（端口探测 / 启动 / 进程树清理）
 - `harness`：内置 DeepSeek Harness 源码（vendored，构建产物供运行时直跑）

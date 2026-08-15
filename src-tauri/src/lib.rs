@@ -10,7 +10,6 @@ use std::time::Duration;
 use tauri::utils::config::WindowConfig;
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_dialog::DialogExt;
 
 use harness::{kill_process_tree, open_log_file, spawn_harness, wait_for_port, HarnessStatus};
 
@@ -30,87 +29,12 @@ fn status_label(status: u8) -> &'static str {
     HarnessStatus::from_u8(status).label()
 }
 
-fn theme_config_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    Ok(dir.join("deepseek-desktop").join("theme").join("config.json"))
-}
-
-fn guess_mime(path: &std::path::Path) -> &'static str {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_lowercase();
-    match ext.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "bmp" => "image/bmp",
-        "svg" => "image/svg+xml",
-        _ => "image/png",
-    }
-}
-
-#[tauri::command(name = "pick-theme-file")]
-async fn pick_theme_file(app: tauri::AppHandle) -> Result<String, String> {
-    let file_path = app
-        .dialog()
-        .file()
-        .add_filter("主题文件", &["json"])
-        .blocking_pick_file()
-        .ok_or("未选择文件")?;
-    let path = file_path.into_path().map_err(|e| e.to_string())?;
-    std::fs::read_to_string(&path).map_err(|e| e.to_string())
-}
-
-#[tauri::command(name = "pick-background-image")]
-async fn pick_background_image(app: tauri::AppHandle) -> Result<String, String> {
-    let file_path = app
-        .dialog()
-        .file()
-        .add_filter("图片", &["png", "jpg", "jpeg", "gif", "webp", "bmp"])
-        .blocking_pick_file()
-        .ok_or("未选择文件")?;
-    let path = file_path.into_path().map_err(|e| e.to_string())?;
-    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-    let mime = guess_mime(&path);
-    let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes);
-    Ok(format!("data:{};base64,{}", mime, b64))
-}
-
-#[tauri::command(name = "load-theme-config")]
-async fn load_theme_config(app: tauri::AppHandle) -> Result<Option<String>, String> {
-    let path = theme_config_path(&app)?;
-    if !path.exists() {
-        return Ok(None);
-    }
-    std::fs::read_to_string(&path).map_err(|e| e.to_string()).map(Some)
-}
-
-#[tauri::command(name = "save-theme-config")]
-async fn save_theme_config(app: tauri::AppHandle, config: String) -> Result<(), String> {
-    let path = theme_config_path(&app)?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, config).map_err(|e| e.to_string())
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // 用于给每个弹出窗口生成唯一 label，支持同时打开多个
     let counter = AtomicU32::new(0);
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
-        .invoke_handler(tauri::generate_handler![
-            pick_theme_file,
-            pick_background_image,
-            load_theme_config,
-            save_theme_config
-        ])
         .setup(move |app| {
             app.manage(HarnessState {
                 status: AtomicU8::new(HarnessStatus::Starting as u8),
@@ -135,7 +59,7 @@ pub fn run() {
             }))
             .expect("invalid main window config");
 
-            let _window = WebviewWindowBuilder::from_config(app, &win_conf)?
+            let window = WebviewWindowBuilder::from_config(app, &win_conf)?
                 .initialization_script(SHELL_UI_JS)
                 .on_page_load(|window, payload| {
                     if payload.event() == PageLoadEvent::Finished {

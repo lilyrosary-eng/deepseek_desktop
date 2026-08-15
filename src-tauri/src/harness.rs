@@ -1,6 +1,6 @@
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -81,13 +81,6 @@ pub fn spawn_harness(cwd: &Path, log: File) -> io::Result<Child> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    // Unix：让 harness 进程成为独立进程组组长（pgid == pid），
-    // 便于退出时对整个进程组发送信号，连带回收 node 启动的孙进程。
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
     command.spawn()
 }
 
@@ -101,17 +94,6 @@ pub fn kill_process_tree(child: &mut Child) {
             .stderr(std::process::Stdio::null())
             .spawn()
             .and_then(|mut taskkill| taskkill.wait());
-    }
-    // Unix：harness 已被放进独立进程组（pgid == pid），
-    // 对进程组发送 SIGKILL 可连带终止 node 的子进程，避免孤儿进程残留。
-    #[cfg(unix)]
-    {
-        let pgid = child.id() as i32;
-        let _ = Command::new("kill")
-            .args(["-KILL", &format!("-{pgid}")])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
     }
     let _ = child.kill();
     let _ = child.wait();
@@ -165,28 +147,10 @@ mod tests {
         assert_eq!(HarnessStatus::from_u8(99), HarnessStatus::Failed);
     }
 
-    #[cfg(windows)]
     #[test]
     fn kill_process_tree_terminates_child() {
         let mut child = Command::new("cmd")
             .args(["/c", "ping -n 10 127.0.0.1 > nul"])
-            .spawn()
-            .unwrap();
-        kill_process_tree(&mut child);
-        for _ in 0..50 {
-            if child.try_wait().unwrap().is_some() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        panic!("child process still alive after kill_process_tree");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn kill_process_tree_terminates_child() {
-        let mut child = Command::new("sleep")
-            .arg("10")
             .spawn()
             .unwrap();
         kill_process_tree(&mut child);
