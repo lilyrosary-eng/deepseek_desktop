@@ -52,7 +52,7 @@ fn guess_mime(path: &std::path::Path) -> &'static str {
     }
 }
 
-#[tauri::command]
+#[tauri::command(name = "pick-theme-file")]
 async fn pick_theme_file(app: tauri::AppHandle) -> Result<String, String> {
     let file_path = app
         .dialog()
@@ -64,7 +64,7 @@ async fn pick_theme_file(app: tauri::AppHandle) -> Result<String, String> {
     std::fs::read_to_string(&path).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(name = "pick-background-image")]
 async fn pick_background_image(app: tauri::AppHandle) -> Result<String, String> {
     let file_path = app
         .dialog()
@@ -79,7 +79,7 @@ async fn pick_background_image(app: tauri::AppHandle) -> Result<String, String> 
     Ok(format!("data:{};base64,{}", mime, b64))
 }
 
-#[tauri::command]
+#[tauri::command(name = "load-theme-config")]
 async fn load_theme_config(app: tauri::AppHandle) -> Result<Option<String>, String> {
     let path = theme_config_path(&app)?;
     if !path.exists() {
@@ -88,7 +88,7 @@ async fn load_theme_config(app: tauri::AppHandle) -> Result<Option<String>, Stri
     std::fs::read_to_string(&path).map_err(|e| e.to_string()).map(Some)
 }
 
-#[tauri::command]
+#[tauri::command(name = "save-theme-config")]
 async fn save_theme_config(app: tauri::AppHandle, config: String) -> Result<(), String> {
     let path = theme_config_path(&app)?;
     if let Some(parent) = path.parent() {

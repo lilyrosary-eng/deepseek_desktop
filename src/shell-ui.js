@@ -33,16 +33,41 @@
   let themeConfig = { name: '默认', background: null, customCss: '', vars: {} };
 
   const TAURI = typeof window !== 'undefined' && window.__TAURI__;
-  const invoke = (cmd, args) => TAURI && TAURI.core && TAURI.core.invoke(cmd, args);
+  function getInvoke() {
+    if (!TAURI) return null;
+    if (typeof TAURI.invoke === 'function') return (cmd, args) => TAURI.invoke(cmd, args);
+    if (TAURI.core && typeof TAURI.core.invoke === 'function') return (cmd, args) => TAURI.core.invoke(cmd, args);
+    if (TAURI.tauri && typeof TAURI.tauri.invoke === 'function') return (cmd, args) => TAURI.tauri.invoke(cmd, args);
+    return null;
+  }
+  const rawInvoke = getInvoke();
+  const invoke = (cmd, args) => {
+    if (!rawInvoke) {
+      const err = new Error('Tauri invoke 不可用（window.__TAURI__ 未加载）');
+      console.error('[dsh-shell]', err);
+      return Promise.reject(err);
+    }
+    return rawInvoke(cmd, args);
+  };
 
   function logError(label, err) {
     console.error(`[dsh-shell] ${label}:`, err);
   }
 
+  function showError(msg) {
+    if (TAURI && TAURI.dialog && TAURI.dialog.message) {
+      TAURI.dialog.message(msg, '提示');
+    } else if (typeof window !== 'undefined' && window.alert) {
+      window.alert(msg);
+    } else {
+      console.error('[dsh-shell] ' + msg);
+    }
+  }
+
   async function loadThemeConfig() {
     if (!invoke) return;
     try {
-      const text = await invoke('load_theme_config');
+      const text = await invoke('load-theme-config');
       if (text) {
         const parsed = JSON.parse(text);
         if (parsed && typeof parsed === 'object') {
@@ -58,7 +83,7 @@
     themeConfig = { ...themeConfig, ...config };
     if (!invoke) return;
     try {
-      await invoke('save_theme_config', { config: JSON.stringify(themeConfig) });
+      await invoke('save-theme-config', { config: JSON.stringify(themeConfig) });
     } catch (e) {
       logError('save theme config', e);
       throw e;
@@ -116,11 +141,11 @@
 
   async function importThemeFile() {
     if (!invoke) {
-      alert('当前环境不支持文件选择，请在 Tauri 桌面端使用。');
+      showError('当前环境不支持文件选择，请在 Tauri 桌面端使用。');
       return;
     }
     try {
-      const text = await invoke('pick_theme_file');
+      const text = await invoke('pick-theme-file');
       const imported = JSON.parse(text);
       if (!imported || typeof imported !== 'object') throw new Error('无效的主题文件');
 
@@ -134,23 +159,23 @@
       renderThemePreview();
     } catch (e) {
       logError('import theme', e);
-      alert('导入主题失败：' + (e && e.message ? e.message : e));
+      showError('导入主题失败：' + (e && e.message ? e.message : e));
     }
   }
 
   async function pickBackgroundImage() {
     if (!invoke) {
-      alert('当前环境不支持文件选择，请在 Tauri 桌面端使用。');
+      showError('当前环境不支持文件选择，请在 Tauri 桌面端使用。');
       return;
     }
     try {
-      const dataUrl = await invoke('pick_background_image');
+      const dataUrl = await invoke('pick-background-image');
       await saveThemeConfig({ background: dataUrl });
       applyThemeStyle();
       renderThemePreview();
     } catch (e) {
       logError('pick background', e);
-      alert('设置背景失败：' + (e && e.message ? e.message : e));
+      showError('设置背景失败：' + (e && e.message ? e.message : e));
     }
   }
 
