@@ -45,12 +45,23 @@
   color: var(--dsw-alias-state-success-primary);
 }
 
-/* The per-row model picker: one line under the row head, the candidate
-   capsules beside the prompt, Cancel last so the row always has an exit. */
+/* The per-row model picker: wraps when there are many candidates, scrolls
+   instead of growing without bound, and keeps long model ids on one line. */
 .testPicker {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.testPicker .secondaryButton {
+  max-width: min(320px, 100%);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .testResultOk {

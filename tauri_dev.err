@@ -1,5 +1,0 @@
-     Running DevCommand (`cargo  run --no-default-features --color always --`)
-        Info Watching C:\Users\Rosary\Desktop\deepseek_desktop\src-tauri for changes...
-[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 0.43s
-[1m[92m     Running[0m `target\debug\deepseek_desktop.exe`
-[1m[91merror[0m: process didn't exit successfully: `target\debug\deepseek_desktop.exe` (exit code: 0xffffffff)

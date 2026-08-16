@@ -3,6 +3,7 @@
 
 mod harness;
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -10,11 +11,14 @@ use std::time::Duration;
 use tauri::utils::config::WindowConfig;
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_updater::UpdaterExt;
 
-use harness::{kill_process_tree, open_log_file, spawn_harness, wait_for_port, HarnessStatus};
+use harness::{
+    find_free_port, harness_bin, kill_process_tree, open_log_file, spawn_harness, wait_for_port,
+    HarnessStatus,
+};
 
-const HARNESS_ADDR: &str = "127.0.0.1:3080";
-const HARNESS_URL: &str = "http://127.0.0.1:3080";
+const DEFAULT_HARNESS_PORT: u16 = 3080;
 const CHAT_URL: &str = "https://chat.deepseek.com";
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -23,10 +27,46 @@ const SHELL_UI_JS: &str = include_str!("../../src/shell-ui.js");
 struct HarnessState {
     status: AtomicU8,
     child: Mutex<Option<std::process::Child>>,
+    port: Mutex<Option<u16>>,
 }
 
 fn status_label(status: u8) -> &'static str {
     HarnessStatus::from_u8(status).label()
+}
+
+/// Resolve the directory containing the Harness CLI build.
+///
+/// Priority:
+/// 1. `DSH_HARNESS_DIR` (explicit override, useful for development/tests)
+/// 2. Debug builds: source-tree path (`CARGO_MANIFEST_DIR/../harness`)
+/// 3. Release builds: bundled resource directory (`resource_dir/harness` or
+///    `resource_dir/resources/harness`)
+fn resolve_harness_dir(app: &tauri::AppHandle) -> PathBuf {
+    if let Ok(dir) = std::env::var("DSH_HARNESS_DIR") {
+        return PathBuf::from(dir);
+    }
+
+    let dev_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("harness");
+    let dev_ok = harness_bin(&dev_dir).is_ok();
+
+    // Debug builds (pnpm tauri dev) should use the local harness source tree;
+    // release builds should prefer the bundled resource runtime.
+    if cfg!(debug_assertions) && dev_ok {
+        return dev_dir;
+    }
+
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        for candidate in [
+            resource_dir.join("harness"),
+            resource_dir.join("resources").join("harness"),
+        ] {
+            if harness_bin(&candidate).is_ok() {
+                return candidate;
+            }
+        }
+    }
+
+    dev_dir
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -35,14 +75,29 @@ pub fn run() {
     let counter = AtomicU32::new(0);
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
+            let port = find_free_port().unwrap_or(DEFAULT_HARNESS_PORT);
             app.manage(HarnessState {
                 status: AtomicU8::new(HarnessStatus::Starting as u8),
                 child: Mutex::new(None),
+                port: Mutex::new(Some(port)),
             });
 
             let app_handle = app.handle().clone();
             let popup_app = app_handle.clone();
+            let updater_app = app_handle.clone();
+
+            let harness_url = format!("http://127.0.0.1:{port}");
+            let init_script = format!(
+                "window.__dshShellConfig = {{ harnessUrl: '{}' }};\n{}",
+                harness_url, SHELL_UI_JS
+            );
 
             // 手动构造主窗口配置（含 dragDropEnabled:false），由 Rust 创建，
             // 避免与 tauri.conf.json 自动创建的窗口发生 label 冲突
@@ -59,8 +114,8 @@ pub fn run() {
             }))
             .expect("invalid main window config");
 
-            let window = WebviewWindowBuilder::from_config(app, &win_conf)?
-                .initialization_script(SHELL_UI_JS)
+            let _window = WebviewWindowBuilder::from_config(app, &win_conf)?
+                .initialization_script(&init_script)
                 .on_page_load(|window, payload| {
                     if payload.event() == PageLoadEvent::Finished {
                         let app = window.app_handle();
@@ -102,13 +157,15 @@ pub fn run() {
 
             // 后台线程：启动 harness → 探测端口 → 决定首次导航目标
             std::thread::spawn(move || {
-                let harness_dir = std::env::var("DSH_HARNESS_DIR")
-                    .map(std::path::PathBuf::from)
-                    .unwrap_or_else(|_| {
-                        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                            .join("..")
-                            .join("harness")
-                    });
+                let harness_dir = resolve_harness_dir(&app_handle);
+                let port = app_handle
+                    .state::<HarnessState>()
+                    .port
+                    .lock()
+                    .unwrap()
+                    .expect("harness port not set");
+                let harness_addr = format!("127.0.0.1:{port}");
+                let harness_url = format!("http://{harness_addr}");
 
                 let log_dir = app_handle
                     .path()
@@ -118,14 +175,14 @@ pub fn run() {
                 let log_path = log_dir.join("harness.log");
 
                 let status = match open_log_file(&log_path)
-                    .and_then(|log| spawn_harness(&harness_dir, log))
+                    .and_then(|log| spawn_harness(&harness_dir, port, log))
                 {
                     Ok(child) => {
                         *app_handle.state::<HarnessState>().child.lock().unwrap() = Some(child);
-                        if wait_for_port(HARNESS_ADDR, STARTUP_TIMEOUT, POLL_INTERVAL) {
+                        if wait_for_port(&harness_addr, STARTUP_TIMEOUT, POLL_INTERVAL) {
                             HarnessStatus::Ready
                         } else {
-                            eprintln!("harness did not become ready at {HARNESS_ADDR}");
+                            eprintln!("harness did not become ready at {harness_addr}");
                             HarnessStatus::Failed
                         }
                     }
@@ -152,12 +209,47 @@ pub fn run() {
                 let _ = app_handle.run_on_main_thread(move || {
                     if let Some(win) = navigate_app.get_webview_window("main") {
                         let url = if status == HarnessStatus::Ready {
-                            HARNESS_URL
+                            harness_url
                         } else {
-                            CHAT_URL
+                            CHAT_URL.to_string()
                         };
                         let _ = win.navigate(url.parse().expect("valid url"));
                     }
+                });
+            });
+
+            // 自动更新：启动后稍等片刻再检查，避免和 Harness 冷启动抢资源。
+            #[cfg(desktop)]
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(15));
+                tauri::async_runtime::block_on(async move {
+                    let builder = updater_app.updater_builder().build();
+                    let update = match builder {
+                        Ok(builder) => match builder.check().await {
+                            Ok(update) => update,
+                            Err(err) => {
+                                eprintln!("[updater] check failed: {err}");
+                                return;
+                            }
+                        },
+                        Err(err) => {
+                            eprintln!("[updater] builder failed: {err}");
+                            return;
+                        }
+                    };
+
+                    let Some(update) = update else {
+                        eprintln!("[updater] no update available");
+                        return;
+                    };
+
+                    eprintln!("[updater] found update {}", update.version);
+                    if let Err(err) = update.download_and_install(|_, _| {}, || {}).await {
+                        eprintln!("[updater] install failed: {err}");
+                        return;
+                    }
+                    eprintln!("[updater] installed, restarting");
+                    updater_app.restart();
                 });
             });
 

@@ -2510,11 +2510,36 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
               const current = selectionFor(agent).current
               const modelInfo = await ctx.llm.resolveModelInfo(current.provider, current.model)
               if (modelInfo.inputModalities !== undefined && !modelInfo.inputModalities.includes('image')) {
-                return err(request, {
-                  code: 'attachment-error',
-                  message: `Model "${current.model}" does not support image input.`,
-                  details: { reason: 'MODEL_DOES_NOT_SUPPORT_IMAGES' },
-                })
+                // The image-routing plugin can temporarily point this session at
+                // a vision-capable fallback before the prompt is admitted.
+                const routing = ctx.get('imageRouting') as
+                  | {
+                    mode?: 'route' | 'describe'
+                    resolveFallback?: (agent: Agent, current: ModelSelection) => Promise<ModelSelection | undefined>
+                  }
+                  | undefined
+                if (routing?.mode === 'describe') {
+                  // Describe mode: the plugin rewrites image blocks into a text
+                  // description before the selected text-only model sees them,
+                  // so the image prompt is admitted as-is.
+                } else if (routing?.mode === 'route' && routing.resolveFallback !== undefined) {
+                  const fallback = await routing.resolveFallback(agent, current)
+                  if (fallback !== undefined) {
+                    selectionFor(agent).current = fallback
+                  } else {
+                    return err(request, {
+                      code: 'attachment-error',
+                      message: `Model "${current.model}" does not support image input.`,
+                      details: { reason: 'MODEL_DOES_NOT_SUPPORT_IMAGES' },
+                    })
+                  }
+                } else {
+                  return err(request, {
+                    code: 'attachment-error',
+                    message: `Model "${current.model}" does not support image input.`,
+                    details: { reason: 'MODEL_DOES_NOT_SUPPORT_IMAGES' },
+                  })
+                }
               }
             }
             const durable = await durablePromptContent(ctx, content)

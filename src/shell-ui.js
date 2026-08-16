@@ -2,8 +2,13 @@
   if (window.__dshShellMounted) return;
   window.__dshShellMounted = true;
 
-  const HARNESS_HOSTS = ['127.0.0.1:3080', 'localhost:3080'];
-  const HARNESS_URL = 'http://127.0.0.1:3080';
+  const shellConfig = window.__dshShellConfig || {};
+  const HARNESS_URL = shellConfig.harnessUrl || 'http://127.0.0.1:3080';
+  const harnessUrlObj = new URL(HARNESS_URL);
+  const HARNESS_HOSTS = [harnessUrlObj.host];
+  if (harnessUrlObj.hostname === '127.0.0.1') {
+    HARNESS_HOSTS.push('localhost:' + harnessUrlObj.port);
+  }
   const CHAT_URL = 'https://chat.deepseek.com';
 
   const STATUS_LABELS = { starting: '正在启动', ready: '运行中', failed: '启动失败' };

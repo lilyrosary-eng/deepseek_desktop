@@ -1,7 +1,7 @@
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
@@ -38,6 +38,19 @@ pub fn port_open(addr: &str) -> bool {
     TcpStream::connect(addr).is_ok()
 }
 
+/// Pick an available TCP port on the loopback interface.
+///
+/// The listener is dropped immediately after the port number is read, so the
+/// port can still be taken before the harness binds it. This is only a small
+/// race and is still far safer than hard-coding a fixed port that might belong
+/// to an unrelated process.
+pub fn find_free_port() -> io::Result<u16> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let port = listener.local_addr()?.port();
+    drop(listener);
+    Ok(port)
+}
+
 pub fn wait_for_port(addr: &str, timeout: Duration, interval: Duration) -> bool {
     let deadline = Instant::now() + timeout;
     loop {
@@ -55,24 +68,48 @@ pub fn open_log_file(path: &Path) -> io::Result<File> {
     OpenOptions::new().create(true).append(true).open(path)
 }
 
-pub fn spawn_harness(cwd: &Path, log: File) -> io::Result<Child> {
-    // 构建产物直跑：`pnpm dsh web` 走 tsx 源码路径（~14.5s 冷启动），
-    // 预编译的 apps/cli/lib/bin.js 仅需 ~2.2s。
-    let bin_js = cwd.join("apps").join("cli").join("lib").join("bin.js");
-    if !bin_js.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!(
-                "harness 构建产物缺失: {}（需先在 harness 目录执行 pnpm install && pnpm run build）",
-                bin_js.display()
-            ),
-        ));
+/// Locate the dsh CLI entry inside a harness runtime directory.
+///
+/// Supports both layouts:
+/// - monorepo/vendored: `<cwd>/apps/cli/lib/bin.js`
+/// - npm/self-contained: `<cwd>/node_modules/@deepseek-ai/dsh/lib/bin.js`
+pub fn harness_bin(cwd: &Path) -> io::Result<PathBuf> {
+    let candidates = [
+        cwd.join("apps").join("cli").join("lib").join("bin.js"),
+        cwd.join("node_modules")
+            .join("@deepseek-ai")
+            .join("dsh")
+            .join("lib")
+            .join("bin.js"),
+    ];
+
+    for bin in candidates {
+        if bin.is_file() {
+            return Ok(bin);
+        }
     }
+
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        format!(
+            "harness 构建产物缺失: {}（需要 apps/cli/lib/bin.js 或 node_modules/@deepseek-ai/dsh/lib/bin.js；开发环境先执行 pnpm install && pnpm run build，打包环境先执行 scripts/prepare-harness-runtime.ps1）",
+            cwd.display()
+        ),
+    ))
+}
+
+pub fn spawn_harness(cwd: &Path, port: u16, log: File) -> io::Result<Child> {
+    // 构建产物直跑：`pnpm dsh web` 走 tsx 源码路径（~14.5s 冷启动），
+    // 预编译的 apps/cli/lib/bin.js 仅需 ~2.2s；npm runtime 走
+    // node_modules/@deepseek-ai/dsh/lib/bin.js。
+    let bin_js = harness_bin(cwd)?;
 
     let mut command = Command::new("node");
     command
         .arg(bin_js)
         .arg("web")
+        .arg("--port")
+        .arg(port.to_string())
         .current_dir(cwd)
         .stdout(log.try_clone()?)
         .stderr(log);
@@ -88,8 +125,27 @@ pub fn kill_process_tree(child: &mut Child) {
     #[cfg(windows)]
     {
         let pid = child.id();
+        let pid_arg = pid.to_string();
+
+        // First ask the process tree to close gracefully. On Windows this is
+        // a best-effort WM_CLOSE for GUI apps; console/node processes may not
+        // honor it, so we only wait briefly before falling back to /F.
         let _ = Command::new("taskkill")
-            .args(["/pid", &pid.to_string(), "/T", "/F"])
+            .args(["/pid", &pid_arg, "/T"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .and_then(|mut taskkill| taskkill.wait());
+
+        for _ in 0..30 {
+            if let Ok(Some(_)) = child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+
+        let _ = Command::new("taskkill")
+            .args(["/pid", &pid_arg, "/T", "/F"])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
@@ -108,7 +164,7 @@ mod tests {
         let dir = std::env::temp_dir().join("dsh-no-bin-js");
         std::fs::create_dir_all(&dir).unwrap();
         let log = open_log_file(&dir.join("harness.log")).unwrap();
-        let err = spawn_harness(&dir, log).unwrap_err();
+        let err = spawn_harness(&dir, 3080, log).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
         assert!(err.to_string().contains("build"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -134,6 +190,13 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         assert!(port_open(&addr));
+    }
+
+    #[test]
+    fn find_free_port_returns_bindable_port() {
+        let port = find_free_port().unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+        drop(listener);
     }
 
     #[test]

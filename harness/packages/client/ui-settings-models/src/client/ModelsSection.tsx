@@ -453,6 +453,7 @@ function Loaded({ injected }: { injected: ModelsSectionInjected }): ReactNode {
                       key={model}
                       type="button"
                       className={styles['secondaryButton']}
+                      title={model}
                       onClick={() => { void runTestConnection(row.entry.provider, model) }}
                     >
                       {model}

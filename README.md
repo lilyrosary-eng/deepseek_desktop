@@ -47,11 +47,16 @@
    pnpm tauri dev
    ```
 
-4. 打包生成安装文件：
+4. 打包生成安装文件（首次打包前先准备内置 Harness 运行时）：
 
    ```bash
+   powershell -ExecutionPolicy Bypass -File .\scripts\prepare-harness-runtime.ps1
    pnpm tauri build
    ```
+
+   该脚本会把发布版 `@deepseek-ai/dsh` CLI 及其生产依赖安装到
+   `src-tauri/resources/harness/`（约 250MB，已 gitignore），Tauri 会把它作为
+   `bundle.resources` 打进安装包。
 
 ### 环境变量
 
@@ -68,6 +73,7 @@
 - **悬浮切换按钮**：固定在窗口右上角（距顶 64px、距右 12px，40×40 圆形半透明按钮），点击展开模式切换抽屉。
 - **模式切换抽屉**：从右侧滑出的全透明悬浮面板（仅靠描边与投影勾勒边界，保留体积感与悬浮感），列出 Harness 模式 / 网页对话模式并显示 Harness 运行状态。点击任意模式即导航切换。
 - **多窗口弹出**：拦截页面内的 `window.open` 与 `target="_blank"`，在固定尺寸（900×600）的独立窗口中打开外部链接，不依赖主窗口尺寸。
+- **动态端口与单实例**：Harness 每次启动自动选取空闲端口，避免固定 3080 被其他进程占用；应用已启用单实例保护，重复启动会聚焦已有主窗口。
 - **文件拖放**：主窗口配置 `dragDropEnabled: false`，由 Tauri 不接管文件拖放，交由 DeepSeek 网页自身处理（与网页端体验一致）。
 
 ### 已知限制
@@ -75,6 +81,7 @@
 - **无法用 iframe 内嵌官方页面**：`chat.deepseek.com` 设置了 `Content-Security-Policy: frame-ancestors 'none'`，因此不能通过 iframe 嵌套加载，应用改为直接导航到该地址。
 - **远程页面不受本地 CSP 约束**：`tauri.conf.json` 中的 `security.csp` 仅作用于本地 `index.html`；加载 `https://chat.deepseek.com` 等远程页面时，其自身 CSP 生效。
 - **外壳 UI 仅注入主窗口**：弹出窗口为纯外部页面，不含悬浮切换按钮与抽屉。
+- **打包分发使用发布版 Harness 运行时**：Rust 端在 release 构建中会从 `resource_dir/harness`（或 `resource_dir/resources/harness`）查找 Harness；打包前必须先运行 `scripts/prepare-harness-runtime.ps1` 生成该目录，否则安装包内没有可启动的 Harness。开发模式（`tauri dev`）仍使用仓库内的 `harness/` 源码树。
 
 ## 项目结构
 
@@ -84,6 +91,7 @@
   - `src/lib.rs`：窗口创建、Harness 启动编排、弹出窗口处理
   - `src/harness.rs`：Harness 进程管理（端口探测 / 启动 / 进程树清理）
 - `harness`：内置 DeepSeek Harness 源码（vendored，构建产物供运行时直跑）
+- `scripts/prepare-harness-runtime.ps1`：生成打包用的精简 Harness 运行时到 `src-tauri/resources/harness`（基于 npm 发布版 `@deepseek-ai/dsh`）
 
 ### 版本管理与忽略项
 
