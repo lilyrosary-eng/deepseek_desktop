@@ -85,6 +85,19 @@ export function apply(ctx, config = {}) {
       // Remember which chain this request belongs to for the next error.
       if (found) {
         states.set(scopedAgent, { chain: found.chain, index: found.index })
+      } else {
+        // User-selected model outside the preset chains: build a dynamic chain
+        // starting with their choice, followed by the reasoning fallback pool.
+        const reasoning = chains.find((chain) => chain.id === 'reasoning')
+        const pool = reasoning?.selections ?? []
+        const dynamicChain = {
+          id: 'dynamic',
+          selections: [
+            { provider: proposed.provider, model: proposed.model },
+            ...pool.filter((s) => !(s.provider === proposed.provider && s.model === proposed.model)),
+          ],
+        }
+        states.set(scopedAgent, { chain: dynamicChain, index: 0 })
       }
       return proposed
     })
