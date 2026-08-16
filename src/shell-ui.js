@@ -297,7 +297,27 @@
       return img;
     };
 
-    const sidebar = findContainer(['nav', 'aside', '[class*="sidebar"]', '[class*="sideBar"]', '[class*="left-panel"]', '[class*="leftPanel"]']);
+    const sidebar = findContainer([
+      'nav',
+      'aside',
+      '[role="complementary"]',
+      '[role="navigation"]',
+      '[class*="sidebar"]',
+      '[class*="sideBar"]',
+      '[class*="left-panel"]',
+      '[class*="leftPanel"]',
+      '[class*="conversation"]',
+      '[class*="chat-list"]',
+      '[class*="chatList"]',
+      '[class*="history"]',
+      '[class*="session"]',
+      '[class*="thread"]',
+      '[class*="menu"]',
+      '[aria-label*="sidebar" i]',
+      '[aria-label*="对话" i]',
+      '[aria-label*="会话" i]',
+      '[aria-label*="聊天" i]',
+    ]);
     const header = findContainer(['header', '[class*="header"]', '[class*="navbar"]', '[class*="titlebar"]', '[class*="top-bar"]', '[class*="topBar"]']);
     const composer = findContainer(['textarea', '[contenteditable="true"]', '[class*="composer"]', '[class*="chat-input"]', '[class*="chatInput"]', '[class*="input-area"]', '[class*="inputArea"]']);
     recordDiagnostic('web-dom-probe', true, `sidebar=${!!sidebar} header=${!!header} composer=${!!composer}`);
