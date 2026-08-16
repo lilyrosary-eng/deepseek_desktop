@@ -528,6 +528,10 @@ pub async fn pick_theme_archive(app: AppHandle) -> Result<Value, String> {
     let path = file.into_path().map_err(|e| e.to_string())?;
 
     let dest_root = app_data_dir(&app)?.join("theme").join("imports");
+    if dest_root.exists() {
+        fs::remove_dir_all(&dest_root).map_err(|e| e.to_string())?;
+    }
+    fs::create_dir_all(&dest_root).map_err(|e| e.to_string())?;
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
