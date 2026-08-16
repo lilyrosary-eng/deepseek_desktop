@@ -167,6 +167,45 @@ fn extract_ts_data_uri(path: &Path, export: &str) -> Option<String> {
     Some(text[start..end].to_string())
 }
 
+/// Common web-adapter asset exports read from the plugin's generated art file.
+const WEB_ASSET_EXPORTS: &[(&str, &str)] = &[
+    ("dayScene", "DEEP_WHALE_DAY_SCENE"),
+    ("nightScene", "DEEP_WHALE_NIGHT_SCENE"),
+    ("dayCompanion", "DEEP_WHALE_DAY_COMPANION"),
+    ("nightCompanion", "DEEP_WHALE_NIGHT_COMPANION"),
+    ("dayComposerRail", "DEEP_WHALE_DAY_COMPOSER_RAIL"),
+    ("nightComposerRail", "DEEP_WHALE_NIGHT_COMPOSER_RAIL"),
+    ("dayContentFrame", "DEEP_WHALE_DAY_CONTENT_FRAME"),
+    ("nightContentFrame", "DEEP_WHALE_NIGHT_CONTENT_FRAME"),
+    ("dayMedallion", "DEEP_WHALE_DAY_MEDALLION"),
+    ("nightMedallion", "DEEP_WHALE_NIGHT_MEDALLION"),
+    ("dayTopTrim", "DEEP_WHALE_DAY_SOFT_TOP_TRIM"),
+    ("nightTopTrim", "DEEP_WHALE_NIGHT_SOFT_TOP_TRIM"),
+    ("dayBottomTrim", "DEEP_WHALE_DAY_SOFT_BOTTOM_TRIM"),
+    ("nightBottomTrim", "DEEP_WHALE_NIGHT_SOFT_BOTTOM_TRIM"),
+    ("daySidebarCorner", "DEEP_WHALE_DAY_SOFT_SIDEBAR_CORNER"),
+    ("nightSidebarCorner", "DEEP_WHALE_NIGHT_SOFT_SIDEBAR_CORNER"),
+    ("dayNewSession", "DEEP_WHALE_DAY_SOFT_NEW_SESSION"),
+    ("nightNewSession", "DEEP_WHALE_NIGHT_SOFT_NEW_SESSION"),
+    ("dayWorkspace", "DEEP_WHALE_DAY_SOFT_WORKSPACE"),
+    ("nightWorkspace", "DEEP_WHALE_NIGHT_SOFT_WORKSPACE"),
+    ("daySettings", "DEEP_WHALE_DAY_SOFT_SETTINGS"),
+    ("nightSettings", "DEEP_WHALE_NIGHT_SOFT_SETTINGS"),
+];
+
+fn web_assets_from_generated(generated: &Path) -> Value {
+    let mut map = serde_json::Map::new();
+    for (key, export) in WEB_ASSET_EXPORTS {
+        map.insert(
+            (*key).to_string(),
+            extract_ts_data_uri(generated, export)
+                .map(Value::String)
+                .unwrap_or(Value::Null),
+        );
+    }
+    Value::Object(map)
+}
+
 /// Detect a dsh client plugin skin (package.json + dsh.client + lib/client.js).
 fn detect_plugin(manifests: &[PathBuf]) -> Option<Value> {
     for path in manifests {
@@ -206,12 +245,7 @@ fn detect_plugin(manifests: &[PathBuf]) -> Option<Value> {
 
         let generated = root.join("src").join("client").join("deep-whale-art.generated.ts");
         let web_assets = if generated.is_file() {
-            json!({
-                "dayScene": extract_ts_data_uri(&generated, "DEEP_WHALE_DAY_SCENE"),
-                "nightScene": extract_ts_data_uri(&generated, "DEEP_WHALE_NIGHT_SCENE"),
-                "dayCompanion": extract_ts_data_uri(&generated, "DEEP_WHALE_DAY_COMPANION"),
-                "nightCompanion": extract_ts_data_uri(&generated, "DEEP_WHALE_NIGHT_COMPANION"),
-            })
+            web_assets_from_generated(&generated)
         } else {
             Value::Null
         };
@@ -862,12 +896,7 @@ pub fn read_theme_web_assets(plugin_root: String) -> Result<Value, String> {
     if !generated.is_file() {
         return Ok(Value::Null);
     }
-    Ok(json!({
-        "dayScene": extract_ts_data_uri(&generated, "DEEP_WHALE_DAY_SCENE"),
-        "nightScene": extract_ts_data_uri(&generated, "DEEP_WHALE_NIGHT_SCENE"),
-        "dayCompanion": extract_ts_data_uri(&generated, "DEEP_WHALE_DAY_COMPANION"),
-        "nightCompanion": extract_ts_data_uri(&generated, "DEEP_WHALE_NIGHT_COMPANION"),
-    }))
+    Ok(web_assets_from_generated(&generated))
 }
 
 /// A small self-test used by `cargo test`.

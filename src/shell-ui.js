@@ -237,38 +237,112 @@
       (typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches)
       || document.body?.hasAttribute('data-ds-dark-theme')
     );
-    const scene = isDark() ? (assets.nightScene || assets.dayScene) : (assets.dayScene || assets.nightScene);
-    const companion = isDark() ? (assets.nightCompanion || assets.dayCompanion) : (assets.dayCompanion || assets.nightCompanion);
+    const pick = (dayKey, nightKey) => {
+      const dark = isDark();
+      const value = dark ? assets[nightKey] : assets[dayKey];
+      return value || assets[dayKey] || assets[nightKey] || null;
+    };
+
+    const elements = [];
+    const cleanup = () => {
+      for (const el of elements) el.remove();
+      media?.removeEventListener?.('change', onChange);
+    };
+
+    const addImage = (src, cssText) => {
+      if (!src) return null;
+      const img = document.createElement('img');
+      img.src = src;
+      img.alt = '';
+      img.setAttribute('aria-hidden', 'true');
+      img.style.cssText = cssText;
+      document.body.append(img);
+      elements.push(img);
+      return img;
+    };
 
     const host = document.createElement('div');
     host.dataset.skinChrome = 'web-plugin-theme';
     host.setAttribute('aria-hidden', 'true');
     host.style.cssText = 'position:fixed;inset:0;z-index:-1;pointer-events:none;background-size:cover;background-position:center;';
-    host.style.backgroundImage = `url("${scene}")`;
+    host.style.backgroundImage = `url("${pick('dayScene', 'nightScene')}")`;
     document.body.append(host);
+    elements.push(host);
 
-    let img = null;
-    if (companion) {
-      img = document.createElement('img');
-      img.src = companion;
-      img.alt = '';
-      img.setAttribute('aria-hidden', 'true');
-      img.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:9999;pointer-events:none;max-width:180px;opacity:.9;';
-      document.body.append(img);
+    const companion = addImage(
+      pick('dayCompanion', 'nightCompanion'),
+      'position:fixed;left:16px;bottom:16px;z-index:9999;pointer-events:none;max-width:180px;opacity:.9;',
+    );
+
+    const topTrim = addImage(
+      pick('dayTopTrim', 'nightTopTrim'),
+      'position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:9990;pointer-events:none;width:100%;height:64px;object-fit:cover;object-position:top;opacity:.9;',
+    );
+    const bottomTrim = addImage(
+      pick('dayBottomTrim', 'nightBottomTrim'),
+      'position:fixed;bottom:0;left:50%;transform:translateX(-50%);z-index:9990;pointer-events:none;width:100%;height:64px;object-fit:cover;object-position:bottom;opacity:.9;',
+    );
+    const sidebarCorner = addImage(
+      pick('daySidebarCorner', 'nightSidebarCorner'),
+      'position:fixed;left:0;top:80px;z-index:9990;pointer-events:none;width:120px;opacity:.85;',
+    );
+    const medallion = addImage(
+      pick('dayMedallion', 'nightMedallion'),
+      'position:fixed;right:24px;top:24px;z-index:9990;pointer-events:none;width:72px;opacity:.9;',
+    );
+    const composerRail = addImage(
+      pick('dayComposerRail', 'nightComposerRail'),
+      'position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:9990;pointer-events:none;width:min(720px,90vw);opacity:.85;',
+    );
+
+    // Lightweight atmosphere: bubbles by day, stars by night.
+    const style = document.createElement('style');
+    style.dataset.skinChrome = 'web-plugin-atmosphere-style';
+    style.textContent = `
+      @keyframes dshWebBubbleRise {
+        0% { transform: translateY(0) translateX(0); opacity: 0; }
+        10% { opacity: .7; }
+        100% { transform: translateY(-110vh) translateX(var(--drift, 0px)); opacity: 0; }
+      }
+      @keyframes dshWebStarDrift {
+        0% { transform: translate(0, 0); opacity: 0; }
+        10% { opacity: .8; }
+        100% { transform: translate(var(--drift, 20px), -60vh); opacity: 0; }
+      }
+    `;
+    document.head.append(style);
+    elements.push(style);
+
+    const atmosphere = document.createElement('div');
+    atmosphere.setAttribute('aria-hidden', 'true');
+    atmosphere.style.cssText = 'position:fixed;inset:0;z-index:9980;pointer-events:none;overflow:hidden;';
+    const dark = isDark();
+    for (let i = 0; i < 18; i++) {
+      const p = document.createElement('span');
+      const size = dark ? (2 + Math.random() * 2) : (4 + Math.random() * 6);
+      const left = Math.random() * 100;
+      const duration = 12 + Math.random() * 12;
+      const delay = -Math.random() * 20;
+      const drift = (Math.random() * 60 - 30).toFixed(1);
+      p.style.cssText = `position:absolute;left:${left}%;bottom:-20px;width:${size}px;height:${size}px;border-radius:50%;background:${dark ? 'rgba(255,255,255,.7)' : 'rgba(180,220,255,.6)'};animation:${dark ? 'dshWebStarDrift' : 'dshWebBubbleRise'} ${duration}s linear ${delay}s infinite;--drift:${drift}px;`;
+      atmosphere.append(p);
     }
+    document.body.append(atmosphere);
+    elements.push(atmosphere);
 
     const media = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-color-scheme: dark)') : null;
     const onChange = () => {
-      const dark = isDark();
-      host.style.backgroundImage = `url("${dark ? (assets.nightScene || assets.dayScene) : (assets.dayScene || assets.nightScene)}")`;
-      if (img) img.src = dark ? (assets.nightCompanion || assets.dayCompanion) : (assets.dayCompanion || assets.nightCompanion);
+      host.style.backgroundImage = `url("${pick('dayScene', 'nightScene')}")`;
+      if (companion) companion.src = pick('dayCompanion', 'nightCompanion');
+      if (topTrim) topTrim.src = pick('dayTopTrim', 'nightTopTrim');
+      if (bottomTrim) bottomTrim.src = pick('dayBottomTrim', 'nightBottomTrim');
+      if (sidebarCorner) sidebarCorner.src = pick('daySidebarCorner', 'nightSidebarCorner');
+      if (medallion) medallion.src = pick('dayMedallion', 'nightMedallion');
+      if (composerRail) composerRail.src = pick('dayComposerRail', 'nightComposerRail');
     };
     media?.addEventListener?.('change', onChange);
-    webThemeCleanup = () => {
-      host.remove();
-      if (img) img.remove();
-      media?.removeEventListener?.('change', onChange);
-    };
+
+    webThemeCleanup = cleanup;
   }
 
   function detectionSummary(imported) {
