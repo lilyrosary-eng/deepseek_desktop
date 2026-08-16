@@ -9,7 +9,7 @@ At line:1 char:129
 warning: in the working copy of 'C:\Users\Rosary\.dsh\plugins\dsh-llm-image-routing\src\index.ts', LF will be replaced 
 by CRLF the next time Git touches it
 diff --git a/got-up/dsh-llm-image-routing-index.ts.orig "b/C:\\Users\\Rosary\\.dsh\\plugins\\dsh-llm-image-routing\\src\\index.ts"
-index d4d1a22..528a7f4 100644
+index d4d1a22..7907f9e 100644
 --- a/got-up/dsh-llm-image-routing-index.ts.orig
 +++ "b/C:\\Users\\Rosary\\.dsh\\plugins\\dsh-llm-image-routing\\src\\index.ts"
 @@ -113,6 +113,12 @@ export interface Config {
@@ -78,3 +78,80 @@ index d4d1a22..528a7f4 100644
      const fallbackRoute = this.current().fallbackRoute
      if (fallbackRoute !== undefined) {
        const { provider, model } = fallbackRoute
+@@ -430,10 +454,32 @@ export class ImageRouting extends Service {
+     current: ModelSelection,
+     signal?: AbortSignal,
+   ): Promise<{ provider: string; model: string } | undefined> {
++    const routes = await this.resolveVisionRoutes(current, signal)
++    return routes[0]
++  }
++
++  /**
++   * All image-capable routes this turn may try, in order. The configured
++   * fallbackChain is the dynamic-routing source: each provider contributes up
++   * to five models, then the next provider is tried (魔塔 → 百炼 → 基元律动).
++   */
++  private async resolveVisionRoutes(
++    current: ModelSelection,
++    signal?: AbortSignal,
++  ): Promise<Array<{ provider: string; model: string }>> {
+     const info = await this.safeModelInfo(current.provider, current.model, signal)
+-    if (declaresImage(info)) return { provider: current.provider, model: current.model }
++    if (declaresImage(info)) return [{ provider: current.provider, model: current.model }]
++
++    const routes: Array<{ provider: string; model: string }> = []
++    for (const entry of this.current().fallbackChain) {
++      if (entry.provider === current.provider && entry.model === current.model) continue
++      const candidateInfo = await this.safeModelInfo(entry.provider, entry.model, signal)
++      if (declaresImage(candidateInfo)) routes.push({ provider: entry.provider, model: entry.model })
++    }
++    if (routes.length > 0) return routes
++
+     const fallback = await this.findFallback(current)
+-    return fallback === undefined ? undefined : { provider: fallback.provider, model: fallback.model }
++    return fallback === undefined ? [] : [{ provider: fallback.provider, model: fallback.model }]
+   }
+ 
+   /** Capability lookup that never vetoes routing on an unavailable route. */
+@@ -494,8 +540,8 @@ export class ImageRouting extends Service {
+     if (imageMessages.length === 0) return decision
+     const current = this.currentSelection(agent)
+     if (current === undefined) return decision
+-    const vision = await this.resolveVisionRoute(current, signal)
+-    if (vision === undefined) {
++    const visionRoutes = await this.resolveVisionRoutes(current, signal)
++    if (visionRoutes.length === 0) {
+       this.ctx.logger.warn(
+         `llm-image-routing: describe mode needs an image-capable model, but none is available; leaving the image for request-time routing`,
+       )
+@@ -503,12 +549,26 @@ export class ImageRouting extends Service {
+     }
+     const descriptions = new Map<UserMessage, UserMessage>()
+     for (const message of imageMessages) {
+-      const description = await this.describeMessage(agent, message, vision, signal)
+-      if (description === undefined) {
++      let description: UserMessage | undefined
++      for (const vision of visionRoutes) {
++        description = await this.describeMessage(agent, message, vision, signal)
++        if (description !== undefined) break
+         this.ctx.logger.warn(
+-          `llm-image-routing: vision description failed; falling back to temporary routing for this turn`,
++          `llm-image-routing: vision description failed on ${vision.provider}/${vision.model}; trying next model`,
++        )
++      }
++      if (description === undefined) {
++        const text = textOf(message.content).trim()
++        const imageCount = imageBlocksOf(message.content).length
++        const echo = text.length > 0
++          ? text
++          : imageCount > 0
++            ? `（已上传 ${imageCount} 张图片，但当前所有可用的识图模型均不可用）`
++            : '（空输入）'
++        throw new Error(
++          `llm-image-routing: 所有识图模型（魔塔→百炼→基元律动，共 ${visionRoutes.length} 个候选）均失败，任务已停止。`
++          + `\n你的原始输入为：${echo}`,
+         )
+-        return decision
+       }
+       descriptions.set(message, description)
+     }

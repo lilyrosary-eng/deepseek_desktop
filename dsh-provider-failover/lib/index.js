@@ -15,6 +15,28 @@
 
 export const name = 'provider-failover'
 
+/** Best-effort echo of the last user prompt from the agent session. */
+function lastUserPrompt(agent) {
+  try {
+    const messages = agent?.session?.deriveMessages?.() ?? []
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const message = messages[i]
+      if (message?.role !== 'user') continue
+      const parts = (message.content || [])
+        .map((block) => {
+          if (block?.type === 'text') return block.text
+          if (block?.type === 'image') return '（图片）'
+          return ''
+        })
+        .filter((part) => part.length > 0)
+      if (parts.length > 0) return parts.join('\n')
+    }
+  } catch {
+    // Ignore session read errors; the error message still names the chain.
+  }
+  return ''
+}
+
 /** Find the chain and current index for a provider/model pair. */
 function findChain(chains, provider, model) {
   for (const chain of chains || []) {
@@ -81,8 +103,11 @@ export function apply(ctx, config = {}) {
             )
             return { kind: 'retry' }
           }
-          ctx.logger.warn(
-            `[provider-failover] ${current.provider}/${current.model} failed and no further fallback in chain`,
+          const prompt = lastUserPrompt(scopedAgent)
+          throw new Error(
+            `所有可用模型均失败，任务已停止。`
+            + `\n失败链：${state.chain.id ?? '未命名'}（最后尝试 ${current.provider}/${current.model}）`
+            + `\n你的原始输入为：${prompt || '（无法读取）'}`,
           )
         }
       }

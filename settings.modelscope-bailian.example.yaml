@@ -3,13 +3,13 @@
 # 将以下片段合并到 ~/.dsh/settings.yaml 的 llm-pi-ai.providers 下。
 # 密钥不要写在这里：在 ~/.dsh/.credentials.yaml 中配置
 #   MODELSCOPE_API_KEY: ms-...
-#   DASHSCOPE_API_KEY: sk-...
+#   DASHSCOPE_API_KEY: sk-ws-...
 #   JIYUANLVDONG_API_KEY: sk_tr_...
 #
-# 三级自动切换由 dsh-provider-failover 插件 + 打了 fallbackChain 补丁的
-# dsh-llm-image-routing 共同实现：
-# - 推理/文本请求：dsh-provider-failover 按 reasoning chain 切换
-# - 图片路由视觉调用：dsh-llm-image-routing 的 fallbackChain 按 vision chain 切换
+# 动态路由规则：
+# - 推理模型由用户自己选择；失败后按 reasoning chain 依次降级
+# - 识图模型按 vision chain 依次尝试（每个供应商 5 个模型，再降级下一家）
+# - 全部失败时停止任务并复述原始输入
 
 llm-pi-ai:
   providers:
@@ -22,10 +22,38 @@ llm-pi-ai:
         - id: deepseek-ai/DeepSeek-V4-Flash-0731
           contextWindow: 1000000
           name: DeepSeek-V4-Flash-0731
+        - id: deepseek-ai/DeepSeek-V4-Pro
+          contextWindow: 1000000
+          name: DeepSeek-V4-Pro
+        - id: Qwen/Qwen3.5-397B-A17B
+          contextWindow: 1000000
+          name: Qwen3.5-397B-A17B
+        - id: Qwen/Qwen3-235B-A22B-Instruct
+          contextWindow: 262144
+          name: Qwen3-235B-A22B
+        - id: deepseek-ai/DeepSeek-V4-Flash
+          contextWindow: 1000000
+          name: DeepSeek-V4-Flash
         - id: Qwen/Qwen3-VL-32B-Instruct-FP8
           contextWindow: 262144
           input: [ text, image ]
           name: Qwen3-VL-32B
+        - id: Qwen/Qwen3-VL-235B-A22B-Instruct-FP8
+          contextWindow: 262144
+          input: [ text, image ]
+          name: Qwen3-VL-235B-FP8
+        - id: Qwen/Qwen3-VL-235B-A22B-Thinking-FP8
+          contextWindow: 262144
+          input: [ text, image ]
+          name: Qwen3-VL-235B-Thinking-FP8
+        - id: Qwen/Qwen3-VL-8B-Instruct
+          contextWindow: 131072
+          input: [ text, image ]
+          name: Qwen3-VL-8B
+        - id: Qwen/Qwen2.5-VL-72B-Instruct
+          contextWindow: 131072
+          input: [ text, image ]
+          name: Qwen2.5-VL-72B
     bailian:
       displayName: 百炼
       apiKeyEnv: DASHSCOPE_API_KEY
@@ -35,10 +63,38 @@ llm-pi-ai:
         - id: deepseek-v4-flash
           contextWindow: 1000000
           name: deepseek-v4-flash
+        - id: deepseek-v4-pro
+          contextWindow: 1000000
+          name: deepseek-v4-pro
+        - id: qwen3-max
+          contextWindow: 1000000
+          name: qwen3-max
+        - id: qwen3.7-max
+          contextWindow: 1000000
+          name: qwen3.7-max
+        - id: qwen3-plus
+          contextWindow: 262144
+          name: qwen3-plus
         - id: qwen3-vl-flash
           contextWindow: 262144
           input: [ text, image ]
           name: qwen3-vl-flash
+        - id: qwen3-vl-plus
+          contextWindow: 262144
+          input: [ text, image ]
+          name: qwen3-vl-plus
+        - id: qwen3-vl-max
+          contextWindow: 262144
+          input: [ text, image ]
+          name: qwen3-vl-max
+        - id: qwen-vl-max
+          contextWindow: 131072
+          input: [ text, image ]
+          name: qwen-vl-max
+        - id: qwen-vl-plus
+          contextWindow: 131072
+          input: [ text, image ]
+          name: qwen-vl-plus
     jiyuanlvdong:
       displayName: 基元律动
       apiKeyEnv: JIYUANLVDONG_API_KEY
@@ -48,23 +104,75 @@ llm-pi-ai:
         - id: deepseek-v4-flash-0731
           contextWindow: 1000000
           name: deepseek-v4-flash-0731
+        - id: deepseek-v4-flash
+          contextWindow: 1000000
+          name: deepseek-v4-flash
+        - id: deepseek-v4-pro
+          contextWindow: 1000000
+          name: deepseek-v4-pro
+        - id: qwen3.7-max
+          contextWindow: 1000000
+          name: qwen3.7-max
+        - id: glm-5.2
+          contextWindow: 1000000
+          name: glm-5.2
         - id: kimi-k2.5
           contextWindow: 256000
           input: [ text, image ]
           name: kimi-k2.5
+        - id: kimi-k2.6
+          contextWindow: 256000
+          input: [ text, image ]
+          name: kimi-k2.6
+        - id: qwen3.8-max
+          contextWindow: 1000000
+          input: [ text, image ]
+          name: qwen3.8-max
+        - id: seed-2.1-turbo
+          contextWindow: 262144
+          input: [ text, image ]
+          name: seed-2.1-turbo
+        - id: seed-2.1-pro
+          contextWindow: 262144
+          input: [ text, image ]
+          name: seed-2.1-pro
 
-# 默认模型：魔塔推理/文本模型
+# 默认模型：魔塔推理/文本模型（用户可在界面自行选择）
 agent-default-model:
   provider: modelscope
   model: deepseek-ai/DeepSeek-V4-Flash-0731
 
-# 图片路由：视觉模型按 魔塔 → 百炼 → 基元律动 依次兜底
+# 识图动态路由：魔塔 5 个 → 百炼 5 个 → 基元律动 5 个
 llm-image-routing:
   mode: describe
   fallbackChain:
     - provider: modelscope
       model: Qwen/Qwen3-VL-32B-Instruct-FP8
+    - provider: modelscope
+      model: Qwen/Qwen3-VL-235B-A22B-Instruct-FP8
+    - provider: modelscope
+      model: Qwen/Qwen3-VL-235B-A22B-Thinking-FP8
+    - provider: modelscope
+      model: Qwen/Qwen3-VL-8B-Instruct
+    - provider: modelscope
+      model: Qwen/Qwen2.5-VL-72B-Instruct
     - provider: bailian
       model: qwen3-vl-flash
+    - provider: bailian
+      model: qwen3-vl-plus
+    - provider: bailian
+      model: qwen3-vl-max
+    - provider: bailian
+      model: qwen-vl-max
+    - provider: bailian
+      model: qwen-vl-plus
     - provider: jiyuanlvdong
       model: kimi-k2.5
+    - provider: jiyuanlvdong
+      model: kimi-k2.6
+    - provider: jiyuanlvdong
+      model: qwen3.8-max
+    - provider: jiyuanlvdong
+      model: seed-2.1-turbo
+    - provider: jiyuanlvdong
+      model: seed-2.1-pro

@@ -11,15 +11,63 @@
             selections:
               - provider: modelscope
                 model: deepseek-ai/DeepSeek-V4-Flash-0731
+              - provider: modelscope
+                model: deepseek-ai/DeepSeek-V4-Pro
+              - provider: modelscope
+                model: Qwen/Qwen3.5-397B-A17B
+              - provider: modelscope
+                model: Qwen/Qwen3-235B-A22B-Instruct
+              - provider: modelscope
+                model: deepseek-ai/DeepSeek-V4-Flash
               - provider: bailian
                 model: deepseek-v4-flash
+              - provider: bailian
+                model: deepseek-v4-pro
+              - provider: bailian
+                model: qwen3-max
+              - provider: bailian
+                model: qwen3.7-max
+              - provider: bailian
+                model: qwen3-plus
               - provider: jiyuanlvdong
                 model: deepseek-v4-flash-0731
+              - provider: jiyuanlvdong
+                model: deepseek-v4-flash
+              - provider: jiyuanlvdong
+                model: deepseek-v4-pro
+              - provider: jiyuanlvdong
+                model: qwen3.7-max
+              - provider: jiyuanlvdong
+                model: glm-5.2
           - id: vision
             selections:
               - provider: modelscope
                 model: Qwen/Qwen3-VL-32B-Instruct-FP8
+              - provider: modelscope
+                model: Qwen/Qwen3-VL-235B-A22B-Instruct-FP8
+              - provider: modelscope
+                model: Qwen/Qwen3-VL-235B-A22B-Thinking-FP8
+              - provider: modelscope
+                model: Qwen/Qwen3-VL-8B-Instruct
+              - provider: modelscope
+                model: Qwen/Qwen2.5-VL-72B-Instruct
               - provider: bailian
                 model: qwen3-vl-flash
+              - provider: bailian
+                model: qwen3-vl-plus
+              - provider: bailian
+                model: qwen3-vl-max
+              - provider: bailian
+                model: qwen-vl-max
+              - provider: bailian
+                model: qwen-vl-plus
               - provider: jiyuanlvdong
                 model: kimi-k2.5
+              - provider: jiyuanlvdong
+                model: kimi-k2.6
+              - provider: jiyuanlvdong
+                model: qwen3.8-max
+              - provider: jiyuanlvdong
+                model: seed-2.1-turbo
+              - provider: jiyuanlvdong
+                model: seed-2.1-pro
