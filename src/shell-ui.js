@@ -163,15 +163,22 @@
           background-attachment: fixed !important;
           background-repeat: no-repeat !important;
         }
-        body > div:first-of-type,
-        #root,
-        #app,
-        .main-layout,
-        [class*="layout"],
-        [class*="background"] {
-          background: transparent !important;
-        }
       `;
+      // Only Harness containers should be forced transparent to reveal the
+      // imported scene. On chat.deepseek.com this hides the app's own
+      // sidebar/dialog backgrounds, making the UI disappear.
+      if (currentMode === 'harness') {
+        css += `
+          body > div:first-of-type,
+          #root,
+          #app,
+          .main-layout,
+          [class*="layout"],
+          [class*="background"] {
+            background: transparent !important;
+          }
+        `;
+      }
     }
 
     // Bridge the imported theme into the Harness design system (--dsw-* tokens).
