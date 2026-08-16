@@ -34,6 +34,10 @@ chain 定义在 `cordis.patch.yml`：
 
 插件会匹配请求当前的 `provider/model` 属于哪条 chain，并从该位置继续向后兜底。
 
+> 多模态图片路由的视觉侧调用不走 agent 事件，因此另外给 `dsh-llm-image-routing`
+> 打了 `fallbackChain` 补丁（见同目录 `image-routing-fallback-chain.patch`），
+> 视觉模型会按 魔塔 → 百炼 → 基元律动 依次尝试。
+
 ## 安装到 web profile
 
 在 `~/.dsh/profiles/web/package.json` 中加入依赖与 bundle：
