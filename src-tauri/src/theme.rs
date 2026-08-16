@@ -128,6 +128,22 @@ fn walk_theme_dir(dir: &Path, depth: usize, state: &mut ScanState) {
     }
 }
 
+fn manifest_priority(path: &Path) -> u32 {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    match name.as_str() {
+        "skin.json" => 100,
+        "theme.json" => 90,
+        "theme.config.json" | "theme-manifest.json" => 80,
+        "manifest.json" => 70,
+        "package.json" => 60,
+        _ => 0,
+    }
+}
+
 fn css_priority(path: &Path) -> u32 {
     let name = path
         .file_name()
@@ -358,7 +374,8 @@ fn scan_theme_dir(dir: &Path) -> Result<Value, String> {
     let mut state = ScanState::default();
     walk_theme_dir(dir, 0, &mut state);
 
-    let manifests = state.manifests.clone();
+    let mut manifests = state.manifests.clone();
+    manifests.sort_by(|a, b| manifest_priority(b).cmp(&manifest_priority(a)));
     for manifest in &manifests {
         read_manifest(manifest, &mut state);
     }
