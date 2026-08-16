@@ -33,6 +33,18 @@ if (Test-Path $Dest) {
 }
 New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 
+# Remove previously copied runtime from Tauri target dirs so stale layouts
+# (e.g. a prior pnpm deploy with root lib/ and config/) never leak into a build.
+foreach ($stale in @(
+    (Join-Path $RepoRoot 'src-tauri\target\release\resources\harness'),
+    (Join-Path $RepoRoot 'src-tauri\target\debug\resources\harness')
+)) {
+    if (Test-Path $stale) {
+        Write-Host "==> Removing stale runtime copy: $stale"
+        Remove-Item -Recurse -Force $stale
+    }
+}
+
 Write-Host "==> Installing @deepseek-ai/dsh@$DshVersion (production deps only)"
 npm install --prefix $Dest "@deepseek-ai/dsh@$DshVersion" --omit=dev --no-audit --no-fund
 if ($LASTEXITCODE -ne 0) {
