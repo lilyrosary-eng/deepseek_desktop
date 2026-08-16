@@ -283,6 +283,14 @@
     return parts.length ? parts.join('、') : '未识别到明显主题内容';
   }
 
+  function scheduleHarnessReload(message) {
+    if (currentMode !== 'harness') return;
+    setSettingsStatus((message || '主题已更新') + '，正在刷新 Harness…');
+    setTimeout(() => {
+      try { location.reload(); } catch (e) { /* ignore */ }
+    }, 600);
+  }
+
   async function installPluginIfNeeded(imported) {
     if (!imported || imported.kind !== 'plugin' || !imported.plugin || !imported.plugin.root) {
       return null;
@@ -335,6 +343,7 @@
       renderThemePreview();
       void applyPluginWebTheme();
       setSettingsStatus('已导入主题：' + (imported.name || '未命名') + '（' + detectionSummary(imported) + '）');
+      scheduleHarnessReload('主题插件已安装');
     } catch (e) {
       const detail = e && e.message ? e.message : String(e);
       recordDiagnostic('pick-theme-folder', false, detail);
@@ -368,6 +377,7 @@
       renderThemePreview();
       void applyPluginWebTheme();
       setSettingsStatus('已解压并导入主题：' + (imported.name || '未命名') + '（' + detectionSummary(imported) + '）');
+      scheduleHarnessReload('主题插件已安装');
     } catch (e) {
       const detail = e && e.message ? e.message : String(e);
       recordDiagnostic('pick-theme-archive', false, detail);
@@ -425,6 +435,7 @@
     renderThemePreview();
     void applyPluginWebTheme();
     setSettingsStatus('已恢复默认主题');
+    scheduleHarnessReload('主题插件已停用');
   }
 
   const root = document.createElement('div');
