@@ -461,6 +461,7 @@
       applyThemeStyle();
       renderThemePreview();
       setSettingsStatus('已设置自定义图片背景');
+      scheduleHarnessReload('自定义背景已设置');
     } catch (e) {
       const detail = e && e.message ? e.message : String(e);
       recordDiagnostic('pick-background-image', false, detail);
