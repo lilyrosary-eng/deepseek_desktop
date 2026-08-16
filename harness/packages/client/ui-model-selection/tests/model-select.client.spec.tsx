@@ -82,6 +82,45 @@ describe('ModelSelect reasoning effort', () => {
     })
   })
 
+  it('lists providers first, then drills into the provider’s models', () => {
+    const groups = [
+      {
+        id: 'deepseek-official',
+        name: 'DeepSeek',
+        models: [{ id: 'deepseek-v4-flash', name: 'DeepSeek-V4-Flash' }],
+      },
+      {
+        id: 'acme',
+        name: 'Acme',
+        models: [{ id: 'acme-large', name: 'Acme Large' }],
+      },
+    ]
+    const directory = createSnapshotStore<ModelDirectoryState>(state({
+      groups,
+      current: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
+    }))
+    render(<ModelSelect
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()}
+      select={vi.fn().mockResolvedValue(true)}
+      t={t}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: /选择模型/ }))
+    expect(screen.getByRole('menuitem', { name: 'DeepSeek' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Acme' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: '模型' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'DeepSeek' }))
+    expect(screen.getAllByRole('menuitemradio').map(item => item.textContent))
+      .toEqual(['DeepSeek-V4-Flash'])
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '返回' }))
+    expect(screen.getByRole('menuitem', { name: 'Acme' })).toBeTruthy()
+  })
+
   it('offers provider default only when the adapter does not configure a model default', () => {
     const directory = createSnapshotStore(state({
       groups: [{
@@ -130,7 +169,7 @@ describe('ModelSelect reasoning effort', () => {
     expect(trigger.textContent).toContain('选择模型')
     fireEvent.click(trigger)
     expect(screen.queryByRole('menuitem', { name: /推理等级/ })).toBeNull()
-    fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'DeepSeek' }))
     expect(screen.queryByText('removed-model')).toBeNull()
     expect(screen.getByRole('menuitemradio', { name: 'DeepSeek-V4-Flash' })).toBeTruthy()
   })
@@ -159,7 +198,7 @@ describe('ModelSelect reasoning effort', () => {
     />)
 
     fireEvent.click(screen.getByRole('button', { name: /选择模型|当前/ }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'DeepSeek' }))
     fireEvent.click(screen.getByRole('menuitemradio', { name: /DeepSeek-V4-Pro/ }))
     const toast = await screen.findByRole('alert')
     expect(toast.textContent).toContain('模型操作失败：model-unavailable: session already contains images')

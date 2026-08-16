@@ -63,6 +63,29 @@
     console.error(`[dsh-shell] ${label}:`, err);
   }
 
+  const DIAG_KEY = 'dsh-shell-diagnostics';
+
+  function recordDiagnostic(kind, ok, detail) {
+    const entry = {
+      kind,
+      ok: !!ok,
+      detail: detail == null ? '' : String(detail),
+      at: new Date().toISOString(),
+    };
+    try {
+      const list = JSON.parse(localStorage.getItem(DIAG_KEY) || '[]');
+      list.push(entry);
+      localStorage.setItem(DIAG_KEY, JSON.stringify(list.slice(-100)));
+    } catch (e) { /* localStorage may be unavailable on some origins */ }
+    (ok ? console.log : console.error)(`[dsh-shell][diag] ${kind} ${ok ? 'OK' : 'FAIL'}:`, detail);
+    if (rawInvoke) {
+      invoke('append-diagnostic-log', { line: JSON.stringify(entry) }).catch((e) => {
+        console.error('[dsh-shell][diag] write log failed:', e);
+      });
+    }
+    return entry;
+  }
+
   function showError(msg) {
     if (TAURI && TAURI.dialog && TAURI.dialog.message) {
       Promise.resolve(TAURI.dialog.message(msg, '提示')).catch(() => {
@@ -76,9 +99,13 @@
   }
 
   async function loadThemeConfig() {
-    if (!rawInvoke) return;
+    if (!rawInvoke) {
+      recordDiagnostic('load-theme-config', false, 'rawInvoke unavailable');
+      return;
+    }
     try {
       const text = await invoke('load-theme-config');
+      recordDiagnostic('load-theme-config', true, text === null ? 'no config' : 'config loaded');
       if (text) {
         const parsed = JSON.parse(text);
         if (parsed && typeof parsed === 'object') {
@@ -86,6 +113,8 @@
         }
       }
     } catch (e) {
+      const detail = e && e.message ? e.message : String(e);
+      recordDiagnostic('load-theme-config', false, detail);
       logError('load theme config', e);
     }
   }
@@ -95,7 +124,10 @@
     if (!rawInvoke) return;
     try {
       await invoke('save-theme-config', { config: JSON.stringify(themeConfig) });
+      recordDiagnostic('save-theme-config', true, 'saved');
     } catch (e) {
+      const detail = e && e.message ? e.message : String(e);
+      recordDiagnostic('save-theme-config', false, detail);
       logError('save theme config', e);
       throw e;
     }
@@ -168,12 +200,14 @@
 
   async function importThemeFolder() {
     if (!rawInvoke) {
+      recordDiagnostic('pick-theme-folder', false, 'rawInvoke unavailable');
       showError('当前环境不支持文件选择，请在 Tauri 桌面端使用。');
       return;
     }
     try {
       const imported = await invoke('pick-theme-folder');
       if (!imported || typeof imported !== 'object') throw new Error('无效的主题文件夹');
+      recordDiagnostic('pick-theme-folder', true, imported.name || 'folder picked');
 
       await saveThemeConfig({
         name: imported.name || '导入主题',
@@ -186,19 +220,23 @@
       renderThemePreview();
       setSettingsStatus('已导入主题：' + (imported.name || '未命名') + '（' + detectionSummary(imported) + '）');
     } catch (e) {
+      const detail = e && e.message ? e.message : String(e);
+      recordDiagnostic('pick-theme-folder', false, detail);
       logError('import theme folder', e);
-      showError('导入主题失败：' + (e && e.message ? e.message : e));
+      showError('导入主题失败：' + detail);
     }
   }
 
   async function importThemeArchive() {
     if (!rawInvoke) {
+      recordDiagnostic('pick-theme-archive', false, 'rawInvoke unavailable');
       showError('当前环境不支持文件选择，请在 Tauri 桌面端使用。');
       return;
     }
     try {
       const imported = await invoke('pick-theme-archive');
       if (!imported || typeof imported !== 'object') throw new Error('无效的主题压缩包');
+      recordDiagnostic('pick-theme-archive', true, imported.name || 'archive picked');
 
       await saveThemeConfig({
         name: imported.name || '导入主题',
@@ -211,25 +249,31 @@
       renderThemePreview();
       setSettingsStatus('已解压并导入主题：' + (imported.name || '未命名') + '（' + detectionSummary(imported) + '）');
     } catch (e) {
+      const detail = e && e.message ? e.message : String(e);
+      recordDiagnostic('pick-theme-archive', false, detail);
       logError('import theme archive', e);
-      showError('导入主题失败：' + (e && e.message ? e.message : e));
+      showError('导入主题失败：' + detail);
     }
   }
 
   async function pickBackgroundImage() {
     if (!rawInvoke) {
+      recordDiagnostic('pick-background-image', false, 'rawInvoke unavailable');
       showError('当前环境不支持文件选择，请在 Tauri 桌面端使用。');
       return;
     }
     try {
       const dataUrl = await invoke('pick-background-image');
+      recordDiagnostic('pick-background-image', true, 'image picked');
       await saveThemeConfig({ background: dataUrl, name: themeConfig.name || '自定义背景' });
       applyThemeStyle();
       renderThemePreview();
       setSettingsStatus('已设置自定义图片背景');
     } catch (e) {
+      const detail = e && e.message ? e.message : String(e);
+      recordDiagnostic('pick-background-image', false, detail);
       logError('pick background', e);
-      showError('设置背景失败：' + (e && e.message ? e.message : e));
+      showError('设置背景失败：' + detail);
     }
   }
 
@@ -238,7 +282,10 @@
     if (rawInvoke) {
       try {
         await invoke('save-theme-config', { config: JSON.stringify(themeConfig) });
+        recordDiagnostic('save-theme-config', true, 'cleared');
       } catch (e) {
+        const detail = e && e.message ? e.message : String(e);
+        recordDiagnostic('save-theme-config', false, detail);
         logError('save default theme', e);
       }
     }
@@ -377,6 +424,20 @@
         margin-top: 10px; min-height: 16px; line-height: 1.4;
         word-break: break-all;
       }
+      .diagnostics-text {
+        white-space: pre-wrap;
+        word-break: break-all;
+        font-size: 11px;
+        line-height: 1.5;
+        max-height: 180px;
+        overflow: auto;
+        background: rgba(0, 0, 0, 0.25);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 8px;
+        padding: 8px;
+        margin: 0 0 8px;
+        color: rgba(255, 255, 255, 0.82);
+      }
       .hidden { display: none !important; }
     </style>
     <button id="btn" title="切换模式" aria-label="切换模式">${ICON_SWITCH}</button>
@@ -421,6 +482,14 @@
             </div>
             <div class="settings-status" id="settings-status">未导入主题</div>
           </div>
+          <div class="card">
+            <h3 class="card-title">诊断</h3>
+            <pre id="diagnostics-text" class="diagnostics-text">尚未运行探测</pre>
+            <div class="row">
+              <button id="probe-btn" class="btn-secondary">${ICON_SWITCH}<span>运行 Tauri 探测</span></button>
+              <button id="copy-diagnostics-btn" class="btn-secondary">复制诊断</button>
+            </div>
+          </div>
         </div>
       </div>
     </aside>
@@ -439,6 +508,9 @@
   const bgImageBtn = shadow.getElementById('bg-image-btn');
   const clearThemeBtn = shadow.getElementById('clear-theme-btn');
   const settingsStatus = shadow.getElementById('settings-status');
+  const diagnosticsText = shadow.getElementById('diagnostics-text');
+  const probeBtn = shadow.getElementById('probe-btn');
+  const copyDiagnosticsBtn = shadow.getElementById('copy-diagnostics-btn');
 
   const statusDot = shadow.querySelector('[data-mode="harness"] .dot');
   const statusText = shadow.querySelector('[data-mode="harness"] .status-text');
@@ -475,6 +547,7 @@
     modeView.classList.add('hidden');
     settingsView.classList.remove('hidden');
     renderThemePreview();
+    renderDiagnostics();
   }
 
   function showModeView() {
@@ -500,6 +573,50 @@
     }
   }
 
+  function renderDiagnostics() {
+    if (!diagnosticsText) return;
+    try {
+      const list = JSON.parse(localStorage.getItem(DIAG_KEY) || '[]');
+      const lines = list.slice(-30).map((e) =>
+        `${e.at} ${e.kind} ${e.ok ? 'OK' : 'FAIL'} ${e.detail}`
+      );
+      diagnosticsText.textContent = lines.length ? lines.join('\n') : '暂无诊断记录';
+    } catch (e) {
+      diagnosticsText.textContent = '无法读取诊断记录';
+    }
+  }
+
+  async function runTauriProbe() {
+    const lines = [];
+    lines.push(`time=${new Date().toISOString()}`);
+    lines.push(`__TAURI__=${!!TAURI}`);
+    lines.push(`rawInvoke=${!!rawInvoke}`);
+    if (diagnosticsText) diagnosticsText.textContent = '正在探测…';
+    if (rawInvoke) {
+      try {
+        const text = await invoke('load-theme-config');
+        lines.push(`load-theme-config=OK ${text === null ? 'null' : 'config'}`);
+        recordDiagnostic('probe-load-theme-config', true, text === null ? 'null' : 'config');
+      } catch (e) {
+        const detail = e && e.message ? e.message : String(e);
+        lines.push(`load-theme-config=FAIL ${detail}`);
+        recordDiagnostic('probe-load-theme-config', false, detail);
+      }
+      try {
+        await invoke('append-diagnostic-log', { line: 'probe from shell-ui' });
+        lines.push('append-diagnostic-log=OK');
+        recordDiagnostic('probe-append-diagnostic-log', true, 'ok');
+      } catch (e) {
+        const detail = e && e.message ? e.message : String(e);
+        lines.push(`append-diagnostic-log=FAIL ${detail}`);
+        recordDiagnostic('probe-append-diagnostic-log', false, detail);
+      }
+    }
+    const text = lines.join('\n');
+    if (diagnosticsText) diagnosticsText.textContent = text;
+    return text;
+  }
+
   btn.addEventListener('click', openDrawer);
   backdrop.addEventListener('click', closeDrawer);
   settingsBtn.addEventListener('click', (e) => { e.stopPropagation(); showSettings(); });
@@ -521,6 +638,18 @@
   importArchiveBtn.addEventListener('click', importThemeArchive);
   bgImageBtn.addEventListener('click', pickBackgroundImage);
   clearThemeBtn.addEventListener('click', clearTheme);
+  probeBtn.addEventListener('click', async () => {
+    await runTauriProbe();
+    setSettingsStatus('探测完成，请查看诊断');
+  });
+  copyDiagnosticsBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(diagnosticsText.textContent || '');
+      setSettingsStatus('诊断信息已复制');
+    } catch (e) {
+      setSettingsStatus('复制失败：' + (e && e.message ? e.message : e));
+    }
+  });
 
   if (currentMode === 'harness') setStatus('ready');
   renderStatus();

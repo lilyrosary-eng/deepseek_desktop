@@ -1,9 +1,9 @@
 /**
  * ModelSelect: the composer's named model seat (`conversation.input.model`).
- * Two-level selection per figma 496:26454's MenuDropdown: the root menu is
- * the Model / Effort row pair (label + current value + a right chevron),
- * each drilling into its own list — the provider-grouped model list over
- * the shared directory, and the effort levels. The trigger (313:14108's
+ * Two-level selection per figma 496:26454's MenuDropdown: the root menu lists
+ * every provider (supplier), each drilling into that provider's own model
+ * list; the effort control remains a sibling drill-in when the selected model
+ * exposes adapter-owned reasoning levels. The trigger (313:14108's
  * ToggleButton) shows both: model name + effort in the caption tone.
  * Data and submission ride the SAME per-session ModelDirectory as the
  * /model popup; exact-model reasoning metadata and the selected effort come
@@ -18,15 +18,15 @@ import {
 import clsx from 'clsx'
 import type { ModelReasoningEffort, ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
 import {
-  IconCheckOutline16, IconChevronDownOutline14, IconChevronRightOutline14,
+  IconCheckOutline16, IconChevronDownOutline14, IconChevronLeftOutline14, IconChevronRightOutline14,
   IconWarningOutline16, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ModelSelectInjected } from './slots.ts'
 import css from './ModelSelect.module.css'
 
-/** Which pane the dropdown shows: the two-row root or one drilled-in list. */
-type Pane = 'root' | 'model' | 'effort'
+/** Which pane the dropdown shows: the provider root, one provider's models, or effort. */
+type Pane = 'root' | 'provider' | 'effort'
 
 /** One dynamic effort row; undefined means preserve the provider default. */
 interface EffortChoice {
@@ -52,6 +52,7 @@ export function ModelSelect(
   )
   const [open, setOpen] = useState(false)
   const [pane, setPane] = useState<Pane>('root')
+  const [activeProviderId, setActiveProviderId] = useState<string | null>(null)
   // The in-menu error strip serves catalog loads (its Retry re-runs the
   // load); a rejected SELECTION announces through the transient toast
   // instead, so the strip renders only while the latest failure-capable
@@ -100,6 +101,10 @@ export function ModelSelect(
         ...effort.description === undefined ? {} : { description: effort.description },
       })),
     ], [reasoning, t])
+  const activeGroup = useMemo(
+    () => state.groups.find(group => group.id === activeProviderId) ?? null,
+    [state.groups, activeProviderId],
+  )
   const busy = state.status === 'selecting'
 
   const reload = (): void => {
@@ -128,6 +133,7 @@ export function ModelSelect(
 
   const show = (): void => {
     setPane('root')
+    setActiveProviderId(null)
     setOpen(true)
     reload()
   }
@@ -135,7 +141,13 @@ export function ModelSelect(
   const close = (restoreFocus = false): void => {
     setOpen(false)
     setPane('root')
+    setActiveProviderId(null)
     if (restoreFocus) queueMicrotask(() => { triggerRef.current?.focus() })
+  }
+
+  const openProvider = (providerId: string): void => {
+    setActiveProviderId(providerId)
+    setPane('provider')
   }
 
   const moveFocus = (offset: number): void => {
@@ -251,23 +263,6 @@ export function ModelSelect(
         >
           {pane === 'root' && (
             <>
-              <button ref={itemRef()} type="button" role="menuitem" className={css.cell} onClick={() => { setPane('model') }}>
-                <span className={css.cellLabel}>{t('menu.model')}</span>
-                <span className={css.cellValue}>{modelLabel}</span>
-                <IconChevronRightOutline14 className={css.cellChevron} />
-              </button>
-              {reasoning !== undefined && (
-                <button ref={itemRef()} type="button" role="menuitem" className={css.cell} onClick={() => { setPane('effort') }}>
-                  <span className={css.cellLabel}>{t('menu.effort')}</span>
-                  <span className={css.cellValue}>{effortLabel}</span>
-                  <IconChevronRightOutline14 className={css.cellChevron} />
-                </button>
-              )}
-            </>
-          )}
-
-          {pane === 'model' && (
-            <>
               {state.status === 'loading' && (
                 <div className={css.status}>{t('status.loading')}</div>
               )}
@@ -285,42 +280,81 @@ export function ModelSelect(
               ))}
               <div className={clsx(css.groups, 'scrollable')}>
                 {state.groups.map((group) => {
-                  const headingId = `${id}-${group.id}`
+                  const currentInGroup = state.current?.provider === group.id
+                  const currentModel = group.models.find(model => model.id === state.current?.model)
                   return (
-                    <section role="group" aria-labelledby={headingId} className={css.group} key={group.id}>
-                      <div className={css.groupTitle} id={headingId}>{group.name}</div>
-                      {group.models.map((model) => {
-                        const selected = state.current?.provider === group.id && state.current.model === model.id
-                        return (
-                          <button
-                            ref={itemRef()}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={selected}
-                            className={clsx(css.option, selected && css.selected)}
-                            key={model.id}
-                            title={model.name}
-                            disabled={busy}
-                            onClick={() => { choose({ provider: group.id, model: model.id }) }}
-                          >
-                            <span className={css.optionCopy}>
-                              <span className={css.modelName}>{model.name}</span>
-                              {model.description !== undefined && (
-                                <span className={css.description}>{model.description}</span>
-                              )}
-                            </span>
-                            <span className={css.check}>
-                              {selected ? <IconCheckOutline16 /> : null}
-                            </span>
-                          </button>
-                        )
-                      })}
-                    </section>
+                    <button
+                      ref={itemRef()}
+                      type="button"
+                      role="menuitem"
+                      aria-label={group.name}
+                      className={css.cell}
+                      key={group.id}
+                      onClick={() => { openProvider(group.id) }}
+                    >
+                      <span className={css.cellLabel}>{group.name}</span>
+                      {currentInGroup && currentModel !== undefined && (
+                        <span className={css.cellValue}>{currentModel.name}</span>
+                      )}
+                      <IconChevronRightOutline14 className={css.cellChevron} />
+                    </button>
                   )
                 })}
               </div>
-              {state.status === 'ready' && choices.length === 0 && (
+              {reasoning !== undefined && (
+                <button ref={itemRef()} type="button" role="menuitem" className={css.cell} onClick={() => { setPane('effort') }}>
+                  <span className={css.cellLabel}>{t('menu.effort')}</span>
+                  <span className={css.cellValue}>{effortLabel}</span>
+                  <IconChevronRightOutline14 className={css.cellChevron} />
+                </button>
+              )}
+              {state.status === 'ready' && state.groups.length === 0 && (
                 <div className={css.empty}>{t('empty.models')}</div>
+              )}
+            </>
+          )}
+
+          {pane === 'provider' && (
+            <>
+              <button ref={itemRef()} type="button" role="menuitem" className={css.cell} onClick={() => { setPane('root') }}>
+                <IconChevronLeftOutline14 className={css.cellChevron} />
+                <span className={css.cellLabel}>{t('back')}</span>
+              </button>
+              {activeGroup === null ? (
+                <div className={css.empty}>{t('empty.models')}</div>
+              ) : (
+                <div className={clsx(css.groups, 'scrollable')}>
+                  <div className={css.groupTitle}>{activeGroup.name}</div>
+                  {activeGroup.models.map((model) => {
+                    const selected = state.current?.provider === activeGroup.id && state.current.model === model.id
+                    return (
+                      <button
+                        ref={itemRef()}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={selected}
+                        className={clsx(css.option, selected && css.selected)}
+                        key={model.id}
+                        title={model.name}
+                        disabled={busy}
+                        onClick={() => { choose({ provider: activeGroup.id, model: model.id }) }}
+                      >
+                        <span className={css.optionCopy}>
+                          <span className={css.modelName}>{model.name}</span>
+                          {model.description !== undefined && (
+                            <span className={css.description}>{model.description}</span>
+                          )}
+                        </span>
+                        <span className={css.check}>
+                          {selected ? <IconCheckOutline16 /> : null}
+                        </span>
+                      </button>
+                    )
+                  })}
+                  {activeGroup.models.length === 0 && (
+                    <div className={css.empty}>{t('empty.models')}</div>
+                  )}
+                </div>
               )}
             </>
           )}

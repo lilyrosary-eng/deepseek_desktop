@@ -36,6 +36,10 @@ fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
+fn app_log_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_log_dir().map_err(|e| e.to_string())
+}
+
 fn theme_config_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app_data_dir(app)?.join("theme").join("config.json"))
 }
@@ -485,7 +489,7 @@ fn extract_tar_gz(tar_path: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command(name = "load-theme-config")]
+#[tauri::command(rename = "load-theme-config")]
 pub async fn load_theme_config(app: AppHandle) -> Result<Option<String>, String> {
     let path = theme_config_path(&app)?;
     if !path.exists() {
@@ -496,7 +500,7 @@ pub async fn load_theme_config(app: AppHandle) -> Result<Option<String>, String>
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command(name = "save-theme-config")]
+#[tauri::command(rename = "save-theme-config")]
 pub async fn save_theme_config(app: AppHandle, config: String) -> Result<(), String> {
     let path = theme_config_path(&app)?;
     if let Some(parent) = path.parent() {
@@ -505,7 +509,7 @@ pub async fn save_theme_config(app: AppHandle, config: String) -> Result<(), Str
     fs::write(&path, config).map_err(|e| e.to_string())
 }
 
-#[tauri::command(name = "pick-background-image")]
+#[tauri::command(rename = "pick-background-image")]
 pub async fn pick_background_image(app: AppHandle) -> Result<String, String> {
     let file = app
         .dialog()
@@ -517,7 +521,7 @@ pub async fn pick_background_image(app: AppHandle) -> Result<String, String> {
     read_data_url(&path)
 }
 
-#[tauri::command(name = "pick-theme-folder")]
+#[tauri::command(rename = "pick-theme-folder")]
 pub async fn pick_theme_folder(app: AppHandle) -> Result<Value, String> {
     let folder = app
         .dialog()
@@ -528,7 +532,7 @@ pub async fn pick_theme_folder(app: AppHandle) -> Result<Value, String> {
     scan_theme_dir(&path)
 }
 
-#[tauri::command(name = "pick-theme-archive")]
+#[tauri::command(rename = "pick-theme-archive")]
 pub async fn pick_theme_archive(app: AppHandle) -> Result<Value, String> {
     let file = app
         .dialog()
@@ -559,6 +563,21 @@ pub async fn pick_theme_archive(app: AppHandle) -> Result<Value, String> {
         return Err("仅支持 zip / tar.gz / tgz 压缩包".to_string());
     }
     scan_theme_dir(&dest)
+}
+
+#[tauri::command(rename = "append-diagnostic-log")]
+pub fn append_diagnostic_log(app: AppHandle, line: String) -> Result<(), String> {
+    use std::io::Write;
+
+    let dir = app_log_dir(&app)?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("shell.log");
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    writeln!(file, "{line}").map_err(|e| e.to_string())
 }
 
 /// A small self-test used by `cargo test`.

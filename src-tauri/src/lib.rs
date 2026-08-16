@@ -91,6 +91,7 @@ pub fn run() {
             theme::pick_background_image,
             theme::pick_theme_folder,
             theme::pick_theme_archive,
+            theme::append_diagnostic_log,
         ])
         .setup(move |app| {
             let port = find_free_port().unwrap_or(DEFAULT_HARNESS_PORT);

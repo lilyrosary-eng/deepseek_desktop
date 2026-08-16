@@ -18,6 +18,12 @@
     "core:window:allow-close",
     "dialog:allow-open",
     "dialog:allow-save",
-    "dialog:allow-message"
+    "dialog:allow-message",
+    "allow-load-theme-config",
+    "allow-save-theme-config",
+    "allow-pick-background-image",
+    "allow-pick-theme-folder",
+    "allow-pick-theme-archive",
+    "allow-append-diagnostic-log"
   ]
 }
