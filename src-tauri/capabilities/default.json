@@ -28,6 +28,7 @@
     "allow-install-theme-plugin",
     "allow-uninstall-theme-plugin",
     "allow-uninstall-all-theme-plugins",
-    "allow-read-theme-web-assets"
+    "allow-read-theme-web-assets",
+    "allow-restart-harness"
   ]
 }

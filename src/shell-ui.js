@@ -285,9 +285,17 @@
 
   function scheduleHarnessReload(message) {
     if (currentMode !== 'harness') return;
-    setSettingsStatus((message || '主题已更新') + '，正在刷新 Harness…');
+    setSettingsStatus((message || '主题已更新') + '，正在重启 Harness…');
     setTimeout(() => {
-      try { location.reload(); } catch (e) { /* ignore */ }
+      if (rawInvoke) {
+        invoke('restart-harness').catch((e) => {
+          const detail = e && e.message ? e.message : String(e);
+          recordDiagnostic('restart-harness', false, detail);
+          try { location.reload(); } catch (_) { /* ignore */ }
+        });
+      } else {
+        try { location.reload(); } catch (e) { /* ignore */ }
+      }
     }, 600);
   }
 

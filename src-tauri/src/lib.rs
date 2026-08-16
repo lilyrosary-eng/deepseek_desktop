@@ -19,16 +19,16 @@ use harness::{
     HarnessStatus,
 };
 
-const DEFAULT_HARNESS_PORT: u16 = 3080;
-const CHAT_URL: &str = "https://chat.deepseek.com";
-const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
-const POLL_INTERVAL: Duration = Duration::from_millis(100);
+pub(crate) const DEFAULT_HARNESS_PORT: u16 = 3080;
+pub(crate) const CHAT_URL: &str = "https://chat.deepseek.com";
+pub(crate) const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const SHELL_UI_JS: &str = include_str!("../../src/shell-ui.js");
 
-struct HarnessState {
-    status: AtomicU8,
-    child: Mutex<Option<std::process::Child>>,
-    port: Mutex<Option<u16>>,
+pub(crate) struct HarnessState {
+    pub(crate) status: AtomicU8,
+    pub(crate) child: Mutex<Option<std::process::Child>>,
+    pub(crate) port: Mutex<Option<u16>>,
 }
 
 fn status_label(status: u8) -> &'static str {
@@ -113,6 +113,7 @@ pub fn run() {
             theme::uninstall_theme_plugin,
             theme::uninstall_all_theme_plugins,
             theme::read_theme_web_assets,
+            theme::restart_harness_cmd,
         ])
         .setup(move |app| {
             let port = find_free_port().unwrap_or(DEFAULT_HARNESS_PORT);

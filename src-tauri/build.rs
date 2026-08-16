@@ -12,6 +12,7 @@ fn main() {
                 "uninstall-theme-plugin",
                 "uninstall-all-theme-plugins",
                 "read-theme-web-assets",
+                "restart-harness",
             ]),
         ),
     )

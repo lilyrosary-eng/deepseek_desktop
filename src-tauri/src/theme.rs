@@ -781,6 +781,80 @@ pub fn uninstall_all_theme_plugins(app: AppHandle) -> Result<Vec<String>, String
     Ok(removed)
 }
 
+#[tauri::command(rename = "restart-harness")]
+pub fn restart_harness_cmd(app: AppHandle) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+
+    if let Some(mut child) = app.state::<crate::HarnessState>().child.lock().unwrap().take() {
+        crate::harness::kill_process_tree(&mut child);
+    }
+    app.state::<crate::HarnessState>()
+        .status
+        .store(crate::harness::HarnessStatus::Starting as u8, Ordering::SeqCst);
+
+    let app_handle = app.clone();
+    std::thread::spawn(move || {
+        let harness_dir = crate::resolve_harness_dir(&app_handle);
+        let port = *app_handle.state::<crate::HarnessState>().port.lock().unwrap();
+        let port = port.unwrap_or(crate::DEFAULT_HARNESS_PORT);
+        let harness_addr = format!("127.0.0.1:{port}");
+        let harness_url = format!("http://{harness_addr}");
+
+        let log_dir = app_handle
+            .path()
+            .app_log_dir()
+            .expect("resolve app log dir");
+        std::fs::create_dir_all(&log_dir).expect("create app log dir");
+        let log_path = log_dir.join("harness.log");
+
+        let status = match crate::harness::open_log_file(&log_path)
+            .and_then(|log| crate::harness::spawn_harness(&harness_dir, port, log))
+        {
+            Ok(child) => {
+                *app_handle.state::<crate::HarnessState>().child.lock().unwrap() = Some(child);
+                if crate::harness::wait_for_port(
+                    &harness_addr,
+                    crate::STARTUP_TIMEOUT,
+                    crate::POLL_INTERVAL,
+                ) {
+                    crate::harness::HarnessStatus::Ready
+                } else {
+                    eprintln!("harness did not become ready at {harness_addr}");
+                    crate::harness::HarnessStatus::Failed
+                }
+            }
+            Err(err) => {
+                use std::io::Write;
+                let msg = format!("failed to restart harness in {}: {err}", harness_dir.display());
+                eprintln!("{msg}");
+                if let Ok(mut log) = crate::harness::open_log_file(&log_path) {
+                    let _ = writeln!(log, "{msg}");
+                }
+                crate::harness::HarnessStatus::Failed
+            }
+        };
+
+        app_handle
+            .state::<crate::HarnessState>()
+            .status
+            .store(status as u8, Ordering::SeqCst);
+
+        let navigate_app = app_handle.clone();
+        let _ = app_handle.run_on_main_thread(move || {
+            if let Some(win) = navigate_app.get_webview_window("main") {
+                let url = if status == crate::harness::HarnessStatus::Ready {
+                    harness_url
+                } else {
+                    crate::CHAT_URL.to_string()
+                };
+                let _ = win.navigate(url.parse().expect("valid url"));
+            }
+        });
+    });
+
+    Ok(())
+}
+
 #[tauri::command(rename = "read-theme-web-assets")]
 pub fn read_theme_web_assets(plugin_root: String) -> Result<Value, String> {
     let root = PathBuf::from(plugin_root);
