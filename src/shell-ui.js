@@ -145,6 +145,11 @@
     }
 
     style.textContent = css;
+
+    // Let the shell drawer follow the imported theme accent.
+    if (drawer) {
+      drawer.style.setProperty('--dsh-accent', cfg.accent || '#4d90fe');
+    }
   }
 
   function detectionSummary(imported) {
@@ -285,7 +290,7 @@
         transition: background 0.15s, border-color 0.15s, transform 0.12s;
       }
       .item:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.18); transform: translateY(-1px); }
-      .item.active { background: rgba(77, 144, 254, 0.22); border-color: rgba(77, 144, 254, 0.6); box-shadow: 0 4px 14px rgba(77, 144, 254, 0.25); }
+      .item.active { background: color-mix(in srgb, var(--dsh-accent, #4d90fe) 22%, transparent); border-color: var(--dsh-accent, #4d90fe); box-shadow: 0 4px 14px color-mix(in srgb, var(--dsh-accent, #4d90fe) 25%, transparent); }
       .item .icon {
         width: 36px; height: 36px; border-radius: 8px; flex-shrink: 0;
         display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.12);
@@ -315,7 +320,7 @@
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
         transition: background 0.15s, transform 0.12s;
       }
-      #settings-btn:hover { background: rgba(255, 255, 255, 0.16); transform: translateY(-1px); }
+      #settings-btn:hover { background: rgba(255, 255, 255, 0.16); border-color: var(--dsh-accent, #4d90fe); transform: translateY(-1px); }
       #settings-btn svg { width: 20px; height: 20px; }
 
       /* Settings panel inside drawer */
