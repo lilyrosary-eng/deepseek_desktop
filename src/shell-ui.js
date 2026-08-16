@@ -174,6 +174,33 @@
       `;
     }
 
+    // Bridge the imported theme into the Harness design system (--dsw-* tokens).
+    // chat.deepseek.com does not use these tokens, so this is harmless there too.
+    const accent = cfg.accent || '#4d90fe';
+    if (accent) {
+      css += `
+        :root {
+          --dsw-alias-brand-primary-new-colorprimary-new-color: ${accent};
+          --dsw-static-deepseek-450: ${accent};
+          --dsw-alias-interactive-bg-active: color-mix(in srgb, ${accent} 18%, transparent);
+          --dsw-alias-interactive-bg-hover: color-mix(in srgb, ${accent} 10%, transparent);
+          --dsw-alias-interactive-bg-hover-solid: color-mix(in srgb, ${accent} 14%, transparent);
+        }
+      `;
+    }
+
+    if (cfg.background) {
+      css += `
+        :root {
+          --dsw-alias-bg-base: transparent;
+          --dsw-alias-bg-layer-1: transparent;
+          --dsw-alias-bg-layer-2: transparent;
+          --dsw-alias-bg-layer-3: transparent;
+          --dsw-specific-menu: transparent;
+        }
+      `;
+    }
+
     if (cfg.customCss) {
       css += '\n' + cfg.customCss;
     }
