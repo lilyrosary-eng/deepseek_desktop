@@ -19,12 +19,214 @@
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/><path d="M8 21v1M16 21v1"/></svg>';
   const ICON_CHAT =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+  const ICON_SETTINGS =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+  const ICON_BACK =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>';
+  const ICON_IMAGE =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
+  const ICON_UPLOAD =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>';
+  const ICON_FOLDER =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+  const ICON_ZIP =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/><path d="M10 16h4"/><path d="M12 12v4"/></svg>';
 
   let status = 'starting';
   let statusMsg = '';
 
   const host = location.host;
   const currentMode = HARNESS_HOSTS.includes(host) ? 'harness' : 'chat';
+
+  // Theme state persisted in app_data via Rust commands.
+  let themeConfig = { name: '默认', background: null, customCss: '', vars: {} };
+
+  const TAURI = typeof window !== 'undefined' && window.__TAURI__;
+  function getInvoke() {
+    if (!TAURI) return null;
+    if (typeof TAURI.invoke === 'function') return (cmd, args) => TAURI.invoke(cmd, args);
+    if (TAURI.core && typeof TAURI.core.invoke === 'function') return (cmd, args) => TAURI.core.invoke(cmd, args);
+    if (TAURI.tauri && typeof TAURI.tauri.invoke === 'function') return (cmd, args) => TAURI.tauri.invoke(cmd, args);
+    return null;
+  }
+  const rawInvoke = getInvoke();
+  const invoke = (cmd, args) => {
+    if (!rawInvoke) {
+      const err = new Error('Tauri invoke 不可用（window.__TAURI__ 未加载）');
+      console.error('[dsh-shell]', err);
+      return Promise.reject(err);
+    }
+    return rawInvoke(cmd, args);
+  };
+
+  function logError(label, err) {
+    console.error(`[dsh-shell] ${label}:`, err);
+  }
+
+  function showError(msg) {
+    if (TAURI && TAURI.dialog && TAURI.dialog.message) {
+      TAURI.dialog.message(msg, '提示');
+    } else if (typeof window !== 'undefined' && window.alert) {
+      window.alert(msg);
+    } else {
+      console.error('[dsh-shell] ' + msg);
+    }
+  }
+
+  async function loadThemeConfig() {
+    if (!rawInvoke) return;
+    try {
+      const text = await invoke('load-theme-config');
+      if (text) {
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === 'object') {
+          themeConfig = { ...themeConfig, ...parsed };
+        }
+      }
+    } catch (e) {
+      logError('load theme config', e);
+    }
+  }
+
+  async function saveThemeConfig(config) {
+    themeConfig = { ...themeConfig, ...config };
+    if (!rawInvoke) return;
+    try {
+      await invoke('save-theme-config', { config: JSON.stringify(themeConfig) });
+    } catch (e) {
+      logError('save theme config', e);
+      throw e;
+    }
+  }
+
+  function applyThemeStyle() {
+    const styleId = 'dsh-theme-style';
+    let style = document.getElementById(styleId);
+    if (!style) {
+      style = document.createElement('style');
+      style.id = styleId;
+      if (document.head) document.head.appendChild(style);
+      else document.documentElement.appendChild(style);
+    }
+
+    let css = '';
+    const cfg = themeConfig || {};
+
+    if (cfg.vars && Object.keys(cfg.vars).length) {
+      css += ':root { ';
+      for (const [k, v] of Object.entries(cfg.vars)) {
+        css += `${k}: ${v}; `;
+      }
+      css += '}\n';
+    }
+
+    if (cfg.background) {
+      css += `
+        html, body {
+          background-image: url("${cfg.background}") !important;
+          background-size: cover !important;
+          background-position: center center !important;
+          background-attachment: fixed !important;
+          background-repeat: no-repeat !important;
+        }
+        body > div:first-of-type,
+        #root,
+        #app,
+        .main-layout,
+        [class*="layout"],
+        [class*="background"] {
+          background: transparent !important;
+        }
+      `;
+    }
+
+    if (cfg.customCss) {
+      css += '\n' + cfg.customCss;
+    }
+
+    style.textContent = css;
+  }
+
+  async function importThemeFolder() {
+    if (!rawInvoke) {
+      showError('当前环境不支持文件选择，请在 Tauri 桌面端使用。');
+      return;
+    }
+    try {
+      const imported = await invoke('pick-theme-folder');
+      if (!imported || typeof imported !== 'object') throw new Error('无效的主题文件夹');
+
+      await saveThemeConfig({
+        name: imported.name || '导入主题',
+        accent: imported.accent || null,
+        vars: imported.vars || {},
+        customCss: imported.customCss || '',
+        background: imported.background || null,
+      });
+      applyThemeStyle();
+      renderThemePreview();
+      setSettingsStatus('已导入主题：' + (imported.name || '未命名'));
+    } catch (e) {
+      logError('import theme folder', e);
+      showError('导入主题失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  async function importThemeArchive() {
+    if (!rawInvoke) {
+      showError('当前环境不支持文件选择，请在 Tauri 桌面端使用。');
+      return;
+    }
+    try {
+      const imported = await invoke('pick-theme-archive');
+      if (!imported || typeof imported !== 'object') throw new Error('无效的主题压缩包');
+
+      await saveThemeConfig({
+        name: imported.name || '导入主题',
+        accent: imported.accent || null,
+        vars: imported.vars || {},
+        customCss: imported.customCss || '',
+        background: imported.background || null,
+      });
+      applyThemeStyle();
+      renderThemePreview();
+      setSettingsStatus('已解压并导入主题：' + (imported.name || '未命名'));
+    } catch (e) {
+      logError('import theme archive', e);
+      showError('导入主题失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  async function pickBackgroundImage() {
+    if (!rawInvoke) {
+      showError('当前环境不支持文件选择，请在 Tauri 桌面端使用。');
+      return;
+    }
+    try {
+      const dataUrl = await invoke('pick-background-image');
+      await saveThemeConfig({ background: dataUrl, name: themeConfig.name || '自定义背景' });
+      applyThemeStyle();
+      renderThemePreview();
+      setSettingsStatus('已设置自定义图片背景');
+    } catch (e) {
+      logError('pick background', e);
+      showError('设置背景失败：' + (e && e.message ? e.message : e));
+    }
+  }
+
+  async function clearTheme() {
+    themeConfig = { name: '默认', background: null, customCss: '', vars: {} };
+    if (rawInvoke) {
+      try {
+        await invoke('save-theme-config', { config: JSON.stringify(themeConfig) });
+      } catch (e) {
+        logError('save default theme', e);
+      }
+    }
+    applyThemeStyle();
+    renderThemePreview();
+    setSettingsStatus('已恢复默认主题');
+  }
 
   const root = document.createElement('div');
   root.id = 'dsh-shell-root';
@@ -50,18 +252,21 @@
       }
       #backdrop.show { opacity: 1; pointer-events: auto; }
       #drawer {
-        position: fixed; top: 0; right: 0; height: 100%; width: 300px; z-index: 2147483647;
-        background: transparent; color: #fff;
+        position: fixed; top: 0; right: 0; height: 100%; width: 320px; z-index: 2147483647;
+        background: rgba(18, 18, 22, 0.72);
+        backdrop-filter: blur(18px);
+        color: #fff;
         transform: translateX(100%); transition: transform 0.2s ease;
         padding: 20px 16px; display: flex; flex-direction: column; gap: 8px;
-        border-left: 1px solid rgba(255, 255, 255, 0.22);
-        box-shadow: -10px 0 50px rgba(0, 0, 0, 0.32);
+        border-left: 1px solid rgba(255, 255, 255, 0.16);
+        box-shadow: -10px 0 50px rgba(0, 0, 0, 0.35);
       }
       #drawer.show { transform: translateX(0); }
       #title { font-size: 15px; font-weight: 600; margin: 0 0 12px; }
+      .section { flex: 1; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
       .item {
         display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 10px;
-        cursor: pointer; border: 1px solid rgba(255, 255, 255, 0.08);
+        cursor: pointer; border: 1px solid rgba(255, 255, 255, 0.1);
         background: rgba(255, 255, 255, 0.06);
         color: #fff; text-align: left;
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
@@ -82,31 +287,140 @@
       .dot.ready { background: #34c759; }
       .dot.starting { background: #ffcc00; }
       .dot.failed { background: #ff3b30; }
+
+      /* Footer with settings button — the circled bottom-right slot in the drawer */
+      .drawer-footer {
+        margin-top: auto;
+        display: flex;
+        justify-content: flex-end;
+        padding-top: 8px;
+      }
+      #settings-btn {
+        width: 40px; height: 40px; border-radius: 50%; border: none; cursor: pointer;
+        background: rgba(255, 255, 255, 0.08); color: #fff;
+        display: flex; align-items: center; justify-content: center;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+        transition: background 0.15s, transform 0.12s;
+      }
+      #settings-btn:hover { background: rgba(255, 255, 255, 0.16); transform: translateY(-1px); }
+      #settings-btn svg { width: 20px; height: 20px; }
+
+      /* Settings panel inside drawer */
+      .settings-header {
+        display: flex; align-items: center; gap: 8px; margin-bottom: 12px;
+      }
+      .settings-header button {
+        width: 28px; height: 28px; border-radius: 50%; border: none; cursor: pointer;
+        background: rgba(255, 255, 255, 0.08); color: #fff; display: flex; align-items: center; justify-content: center;
+      }
+      .settings-header button:hover { background: rgba(255, 255, 255, 0.16); }
+      .settings-header button svg { width: 16px; height: 16px; }
+      .settings-header h2 { font-size: 15px; font-weight: 600; margin: 0; flex: 1; }
+
+      .settings-scroll { flex: 1; overflow-y: auto; padding-right: 4px; }
+      .card {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 12px;
+        padding: 14px;
+        margin-bottom: 12px;
+      }
+      .card-title { font-size: 13px; font-weight: 600; color: #fff; margin: 0 0 12px; }
+      .theme-preview {
+        width: 100%; height: 96px; border-radius: 10px;
+        background: rgba(255, 255, 255, 0.08);
+        background-size: cover; background-position: center;
+        border: 1px dashed rgba(255, 255, 255, 0.25);
+        margin-bottom: 12px;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 12px; color: rgba(255, 255, 255, 0.55);
+        text-align: center; padding: 8px; overflow: hidden;
+      }
+      .row { display: flex; gap: 8px; margin-bottom: 8px; }
+      .btn-secondary {
+        flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
+        padding: 10px 6px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.08); color: #fff; cursor: pointer; font-size: 12px;
+        transition: background 0.15s;
+      }
+      .btn-secondary:hover { background: rgba(255, 255, 255, 0.14); }
+      .btn-secondary svg { width: 16px; height: 16px; flex-shrink: 0; }
+      .btn-danger {
+        width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px;
+        padding: 10px; border-radius: 8px; border: 1px solid rgba(255, 99, 99, 0.35);
+        background: rgba(255, 99, 99, 0.08); color: #ffb3b3; cursor: pointer; font-size: 13px;
+        transition: background 0.15s;
+      }
+      .btn-danger:hover { background: rgba(255, 99, 99, 0.16); }
+      .settings-status {
+        font-size: 12px; color: rgba(255, 255, 255, 0.65);
+        margin-top: 10px; min-height: 16px; line-height: 1.4;
+        word-break: break-all;
+      }
+      .hidden { display: none !important; }
     </style>
     <button id="btn" title="切换模式" aria-label="切换模式">${ICON_SWITCH}</button>
     <div id="backdrop"></div>
-    <aside id="drawer" role="dialog" aria-label="模式切换">
-      <h2 id="title">模式切换</h2>
-      <button class="item" data-mode="harness">
-        <span class="icon">${ICON_BOT}</span>
-        <span class="meta">
-          <span class="name">Harness 模式</span>
-          <span class="sub"><span class="dot"></span><span class="status-text"></span></span>
-        </span>
-      </button>
-      <button class="item" data-mode="chat">
-        <span class="icon">${ICON_CHAT}</span>
-        <span class="meta">
-          <span class="name">网页对话模式</span>
-          <span class="sub">chat.deepseek.com</span>
-        </span>
-      </button>
+    <aside id="drawer" role="dialog" aria-label="模式切换与设置">
+      <div id="mode-view" class="section">
+        <h2 id="title">模式切换</h2>
+        <button class="item" data-mode="harness">
+          <span class="icon">${ICON_BOT}</span>
+          <span class="meta">
+            <span class="name">Harness 模式</span>
+            <span class="sub"><span class="dot"></span><span class="status-text"></span></span>
+          </span>
+        </button>
+        <button class="item" data-mode="chat">
+          <span class="icon">${ICON_CHAT}</span>
+          <span class="meta">
+            <span class="name">网页对话模式</span>
+            <span class="sub">chat.deepseek.com</span>
+          </span>
+        </button>
+        <div class="drawer-footer">
+          <button id="settings-btn" title="设置" aria-label="设置">${ICON_SETTINGS}</button>
+        </div>
+      </div>
+      <div id="settings-view" class="section hidden">
+        <div class="settings-header">
+          <button id="back-btn" title="返回" aria-label="返回">${ICON_BACK}</button>
+          <h2>设置</h2>
+        </div>
+        <div class="settings-scroll">
+          <div class="card">
+            <h3 class="card-title">主题</h3>
+            <div id="theme-preview" class="theme-preview">当前无主题</div>
+            <div class="row">
+              <button id="import-folder-btn" class="btn-secondary" title="选择包含 skin.json / theme.json / CSS / 图片的主题文件夹">${ICON_FOLDER}<span>导入文件夹</span></button>
+              <button id="import-archive-btn" class="btn-secondary" title="选择 zip 压缩包，自动解压后识别">${ICON_ZIP}<span>导入压缩包</span></button>
+            </div>
+            <div class="row">
+              <button id="bg-image-btn" class="btn-secondary">${ICON_IMAGE}<span>图片背景</span></button>
+              <button id="clear-theme-btn" class="btn-danger">恢复默认</button>
+            </div>
+            <div class="settings-status" id="settings-status">未导入主题</div>
+          </div>
+        </div>
+      </div>
     </aside>
   `;
 
   const btn = shadow.getElementById('btn');
   const backdrop = shadow.getElementById('backdrop');
   const drawer = shadow.getElementById('drawer');
+  const modeView = shadow.getElementById('mode-view');
+  const settingsView = shadow.getElementById('settings-view');
+  const settingsBtn = shadow.getElementById('settings-btn');
+  const backBtn = shadow.getElementById('back-btn');
+  const themePreview = shadow.getElementById('theme-preview');
+  const importFolderBtn = shadow.getElementById('import-folder-btn');
+  const importArchiveBtn = shadow.getElementById('import-archive-btn');
+  const bgImageBtn = shadow.getElementById('bg-image-btn');
+  const clearThemeBtn = shadow.getElementById('clear-theme-btn');
+  const settingsStatus = shadow.getElementById('settings-status');
+
   const statusDot = shadow.querySelector('[data-mode="harness"] .dot');
   const statusText = shadow.querySelector('[data-mode="harness"] .status-text');
 
@@ -131,10 +445,46 @@
   function closeDrawer() {
     drawer.classList.remove('show');
     backdrop.classList.remove('show');
+    // Return to mode view when closing.
+    setTimeout(() => {
+      modeView.classList.remove('hidden');
+      settingsView.classList.add('hidden');
+    }, 200);
+  }
+
+  function showSettings() {
+    modeView.classList.add('hidden');
+    settingsView.classList.remove('hidden');
+    renderThemePreview();
+  }
+
+  function showModeView() {
+    settingsView.classList.add('hidden');
+    modeView.classList.remove('hidden');
+  }
+
+  function setSettingsStatus(text) {
+    if (settingsStatus) settingsStatus.textContent = text;
+  }
+
+  function renderThemePreview() {
+    if (!themePreview) return;
+    if (themeConfig.background) {
+      themePreview.style.backgroundImage = `url("${themeConfig.background}")`;
+      themePreview.textContent = themeConfig.name || '自定义背景';
+    } else if (themeConfig.customCss) {
+      themePreview.style.backgroundImage = '';
+      themePreview.textContent = themeConfig.name || 'CSS 主题';
+    } else {
+      themePreview.style.backgroundImage = '';
+      themePreview.textContent = '当前无主题';
+    }
   }
 
   btn.addEventListener('click', openDrawer);
   backdrop.addEventListener('click', closeDrawer);
+  settingsBtn.addEventListener('click', (e) => { e.stopPropagation(); showSettings(); });
+  backBtn.addEventListener('click', showModeView);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeDrawer();
   });
@@ -148,8 +498,24 @@
     });
   });
 
+  importFolderBtn.addEventListener('click', importThemeFolder);
+  importArchiveBtn.addEventListener('click', importThemeArchive);
+  bgImageBtn.addEventListener('click', pickBackgroundImage);
+  clearThemeBtn.addEventListener('click', clearTheme);
+
   if (currentMode === 'harness') setStatus('ready');
   renderStatus();
+
+  // Load persisted theme and apply it to the host document so it affects both
+  // Harness and chat.deepseek.com.
+  loadThemeConfig().then(() => {
+    applyThemeStyle();
+    renderThemePreview();
+    if (themeConfig && themeConfig.name && themeConfig.name !== '默认') {
+      setSettingsStatus('当前主题：' + themeConfig.name);
+    }
+  });
+
   if (document.body) {
     document.body.appendChild(root);
   } else {

@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod harness;
+mod theme;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
@@ -81,6 +82,14 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            theme::load_theme_config,
+            theme::save_theme_config,
+            theme::pick_background_image,
+            theme::pick_theme_folder,
+            theme::pick_theme_archive,
+        ])
         .setup(move |app| {
             let port = find_free_port().unwrap_or(DEFAULT_HARNESS_PORT);
             app.manage(HarnessState {

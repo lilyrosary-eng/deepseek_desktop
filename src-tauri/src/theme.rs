@@ -1,0 +1,528 @@
+//! Theme import and persistence for the desktop shell.
+//!
+//! The shell UI lives in a Shadow DOM injected into remote pages, so all file
+//! access is performed here on the Rust side. Imported folders/zips are scanned
+//! with a small heuristic that recognises the theme packages used by the
+//! DeepSeek Harness community (skin.json / theme.json / package.json + CSS +
+//! background artwork) and returns a self-contained theme config.
+
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use base64::Engine;
+use serde_json::{json, Map, Value};
+use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::DialogExt;
+
+const MAX_CSS_BYTES: u64 = 512 * 1024;
+const MAX_CSS_TOTAL_BYTES: u64 = 1024 * 1024;
+const MAX_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_SCAN_DEPTH: usize = 6;
+
+const SKIP_DIRS: &[&str] = &[
+    ".git",
+    ".hg",
+    ".svn",
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "coverage",
+];
+
+fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+fn theme_config_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app_data_dir(app)?.join("theme").join("config.json"))
+}
+
+fn guess_mime(path: &Path) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        _ => "application/octet-stream",
+    }
+}
+
+fn read_data_url(path: &Path) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|e| format!("读取 {} 失败: {e}", path.display()))?;
+    let mime = guess_mime(path);
+    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(format!("data:{mime};base64,{b64}"))
+}
+
+fn is_image_file(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).as_deref(),
+        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg")
+    )
+}
+
+fn is_css_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("css"))
+        .unwrap_or(false)
+}
+
+fn is_manifest_name(name: &str) -> bool {
+    matches!(
+        name.to_lowercase().as_str(),
+        "skin.json" | "theme.json" | "theme.config.json" | "theme-manifest.json" | "manifest.json" | "package.json"
+    )
+}
+
+#[derive(Default)]
+struct ScanState {
+    name: Option<String>,
+    accent: Option<String>,
+    css_files: Vec<PathBuf>,
+    images: Vec<PathBuf>,
+    manifests: Vec<PathBuf>,
+    vars: Map<String, Value>,
+}
+
+fn walk_theme_dir(dir: &Path, depth: usize, state: &mut ScanState) {
+    if depth > MAX_SCAN_DEPTH {
+        return;
+    }
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(_) => return,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let file_name = entry.file_name().to_string_lossy().to_string();
+        if path.is_dir() {
+            if SKIP_DIRS.contains(&file_name.as_str()) {
+                continue;
+            }
+            walk_theme_dir(&path, depth + 1, state);
+        } else if path.is_file() {
+            if is_manifest_name(&file_name) {
+                state.manifests.push(path.clone());
+            }
+            if is_css_file(&path) {
+                if fs::metadata(&path).map(|m| m.len()).unwrap_or(0) <= MAX_CSS_BYTES {
+                    state.css_files.push(path.clone());
+                }
+            }
+            if is_image_file(&path) {
+                if fs::metadata(&path).map(|m| m.len()).unwrap_or(0) <= MAX_IMAGE_BYTES {
+                    state.images.push(path.clone());
+                }
+            }
+        }
+    }
+}
+
+fn css_priority(path: &Path) -> u32 {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if name == "theme.css" {
+        100
+    } else if name == "style.css" || name == "styles.css" {
+        90
+    } else if name == "main.css" || name == "index.css" {
+        80
+    } else if name.ends_with(".module.css") {
+        70
+    } else {
+        50
+    }
+}
+
+fn read_css(dir: &Path, files: &[PathBuf]) -> String {
+    let mut ordered = files.to_vec();
+    ordered.sort_by(|a, b| css_priority(b).cmp(&css_priority(a)));
+
+    let mut parts = Vec::new();
+    let mut total = 0u64;
+    for path in ordered {
+        if total >= MAX_CSS_TOTAL_BYTES {
+            break;
+        }
+        if let Ok(content) = fs::read_to_string(&path) {
+            let trimmed = content.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            total += content.len() as u64;
+            // Rewrite relative url(...) references to data URLs when the
+            // referenced asset exists inside the imported folder.
+            parts.push(rewrite_css_urls(dir, &path, trimmed));
+        }
+    }
+    parts.join("\n")
+}
+
+/// Replace `url("relative/path")` / `url(relative/path)` with data URLs so the
+/// generated theme config is self-contained even if the source folder moves.
+fn rewrite_css_urls(root: &Path, css_path: &Path, css: &str) -> String {
+    let mut result = String::with_capacity(css.len());
+    let bytes = css.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        // Find "url(" (case-insensitive).
+        let rest = &css[i..];
+        let lower = rest.to_lowercase();
+        let Some(rel) = lower.find("url(") else {
+            result.push_str(rest);
+            break;
+        };
+        result.push_str(&rest[..rel]);
+        let start = i + rel + 4;
+        let after = &css[start..];
+        let trimmed = after.trim_start();
+        let quote = trimmed.chars().next();
+        let (inner, end_offset) = match quote {
+            Some('"') | Some('\'') => {
+                let q = quote.unwrap();
+                let body = &trimmed[1..];
+                match body.find(q) {
+                    Some(pos) => (&body[..pos], 1 + pos + 1),
+                    None => (trimmed, trimmed.len()),
+                }
+            }
+            _ => match trimmed.find(')') {
+                Some(pos) => (&trimmed[..pos], pos + 1),
+                None => (trimmed, trimmed.len()),
+            },
+        };
+
+        let raw = inner.trim();
+        let skip = raw.starts_with("data:")
+            || raw.starts_with("http://")
+            || raw.starts_with("https://")
+            || raw.starts_with("blob:")
+            || raw.starts_with("#")
+            || raw.starts_with("var(")
+            || raw.is_empty();
+
+        if skip {
+            result.push_str("url(");
+            result.push_str(&trimmed[..end_offset.min(trimmed.len())]);
+            i = start + end_offset.min(trimmed.len());
+            continue;
+        }
+
+        let candidate = css_path.parent().unwrap_or(root).join(raw.trim_matches('"').trim_matches('\''));
+        if let Ok(data_url) = read_data_url(&candidate) {
+            result.push_str(&format!("url(\"{data_url}\")"));
+        } else {
+            result.push_str("url(");
+            result.push_str(&trimmed[..end_offset.min(trimmed.len())]);
+        }
+        i = start + end_offset.min(trimmed.len());
+    }
+    result
+}
+
+fn image_score(path: &Path) -> u32 {
+    let lower = path.to_string_lossy().to_lowercase();
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+
+    let mut score = if lower.contains("day") && lower.contains("scene") {
+        120
+    } else if lower.contains("night") && lower.contains("scene") {
+        115
+    } else if lower.contains("scene") {
+        100
+    } else if lower.contains("background") || lower.contains("/bg") || name.starts_with("bg-") {
+        90
+    } else if lower.contains("wallpaper") {
+        85
+    } else if lower.contains("preview") && lower.contains("light") {
+        80
+    } else if lower.contains("preview") && lower.contains("dark") {
+        75
+    } else if lower.contains("preview") {
+        70
+    } else if lower.contains("assets") {
+        55
+    } else if lower.contains("image") || lower.contains("img") {
+        45
+    } else {
+        30
+    };
+
+    // Favour reasonably-sized webp/png over giant source PNGs.
+    if lower.ends_with(".webp") {
+        score += 10;
+    }
+    if lower.contains("generated") {
+        score -= 20;
+    }
+    if lower.contains("concept") {
+        score -= 30;
+    }
+    score
+}
+
+fn pick_background(images: &[PathBuf]) -> Option<&PathBuf> {
+    images
+        .iter()
+        .max_by(|a, b| {
+            let sa = image_score(a);
+            let sb = image_score(b);
+            sa.cmp(&sb).then_with(|| {
+                let la = fs::metadata(a).map(|m| m.len()).unwrap_or(u64::MAX);
+                let lb = fs::metadata(b).map(|m| m.len()).unwrap_or(u64::MAX);
+                la.cmp(&lb)
+            })
+        })
+}
+
+fn read_manifest(path: &Path, state: &mut ScanState) {
+    let Ok(text) = fs::read_to_string(path) else {
+        return;
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+        return;
+    };
+    let Some(obj) = value.as_object() else {
+        return;
+    };
+
+    if state.name.is_none() {
+        state.name = obj
+            .get("name")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .or_else(|| {
+                obj.get("nameEn")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            });
+    }
+
+    if state.accent.is_none() {
+        state.accent = obj
+            .get("accent")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+    }
+
+    if let Some(vars) = obj.get("vars").and_then(|v| v.as_object()) {
+        for (k, v) in vars {
+            state.vars.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+    }
+
+    // Some manifests carry a `theme` nested object.
+    if let Some(theme) = obj.get("theme").and_then(|v| v.as_object()) {
+        if state.name.is_none() {
+            state.name = theme
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+        }
+        if state.accent.is_none() {
+            state.accent = theme
+                .get("accent")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+        }
+        if let Some(vars) = theme.get("vars").and_then(|v| v.as_object()) {
+            for (k, v) in vars {
+                state.vars.entry(k.clone()).or_insert_with(|| v.clone());
+            }
+        }
+    }
+}
+
+fn scan_theme_dir(dir: &Path) -> Result<Value, String> {
+    if !dir.is_dir() {
+        return Err(format!("不是有效文件夹: {}", dir.display()));
+    }
+
+    let mut state = ScanState::default();
+    walk_theme_dir(dir, 0, &mut state);
+
+    let manifests = state.manifests.clone();
+    for manifest in &manifests {
+        read_manifest(manifest, &mut state);
+    }
+
+    let name = state.name.unwrap_or_else(|| {
+        dir.file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "导入主题".to_string())
+    });
+
+    let accent = state.accent.unwrap_or_else(|| "#3b82f6".to_string());
+    let custom_css = read_css(dir, &state.css_files);
+    let background = pick_background(&state.images).map(|p| read_data_url(p)).transpose()?;
+
+    let detected = json!({
+        "name": name,
+        "accent": accent,
+        "background": background,
+        "customCss": custom_css,
+        "vars": Value::Object(state.vars),
+        "detected": {
+            "manifests": state.manifests.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+            "cssFiles": state.css_files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+            "images": state.images.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+            "chosenImage": pick_background(&state.images).map(|p| p.display().to_string()),
+        },
+    });
+
+    Ok(detected)
+}
+
+fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), String> {
+    let file = File::open(zip_path).map_err(|e| format!("打开压缩包失败: {e}"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("解析压缩包失败: {e}"))?;
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| format!("读取压缩包条目失败: {e}"))?;
+        let Some(relative) = entry.enclosed_name() else {
+            continue;
+        };
+        let out_path = dest.join(relative);
+        if entry.is_dir() {
+            fs::create_dir_all(&out_path).map_err(|e| format!("创建目录失败: {e}"))?;
+        } else {
+            if let Some(parent) = out_path.parent() {
+                fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {e}"))?;
+            }
+            let mut out = File::create(&out_path).map_err(|e| format!("创建文件失败: {e}"))?;
+            std::io::copy(&mut entry, &mut out).map_err(|e| format!("解压失败: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command(name = "load-theme-config")]
+pub async fn load_theme_config(app: AppHandle) -> Result<Option<String>, String> {
+    let path = theme_config_path(&app)?;
+    if !path.exists() {
+        return Ok(None);
+    }
+    fs::read_to_string(&path).map(Some).map_err(|e| e.to_string())
+}
+
+#[tauri::command(name = "save-theme-config")]
+pub async fn save_theme_config(app: AppHandle, config: String) -> Result<(), String> {
+    let path = theme_config_path(&app)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(&path, config).map_err(|e| e.to_string())
+}
+
+#[tauri::command(name = "pick-background-image")]
+pub async fn pick_background_image(app: AppHandle) -> Result<String, String> {
+    let file = app
+        .dialog()
+        .file()
+        .add_filter("图片", &["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"])
+        .blocking_pick_file()
+        .ok_or("未选择图片")?;
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    read_data_url(&path)
+}
+
+#[tauri::command(name = "pick-theme-folder")]
+pub async fn pick_theme_folder(app: AppHandle) -> Result<Value, String> {
+    let folder = app
+        .dialog()
+        .file()
+        .blocking_pick_folder()
+        .ok_or("未选择文件夹")?;
+    let path = folder.into_path().map_err(|e| e.to_string())?;
+    scan_theme_dir(&path)
+}
+
+#[tauri::command(name = "pick-theme-archive")]
+pub async fn pick_theme_archive(app: AppHandle) -> Result<Value, String> {
+    let file = app
+        .dialog()
+        .file()
+        .add_filter("压缩包", &["zip"])
+        .blocking_pick_file()
+        .ok_or("未选择压缩包")?;
+    let path = file.into_path().map_err(|e| e.to_string())?;
+
+    let dest_root = app_data_dir(&app)?.join("theme").join("imports");
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let dest = dest_root.join(format!("archive-{stamp}"));
+    fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+
+    extract_zip(&path, &dest)?;
+    scan_theme_dir(&dest)
+}
+
+/// A small self-test used by `cargo test`.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guess_mime_recognises_common_images() {
+        assert_eq!(guess_mime(Path::new("a.PNG")), "image/png");
+        assert_eq!(guess_mime(Path::new("a.webp")), "image/webp");
+        assert_eq!(guess_mime(Path::new("a.txt")), "application/octet-stream");
+    }
+
+    #[test]
+    fn css_rewrite_turns_relative_urls_into_data_urls() {
+        let dir = std::env::temp_dir().join("dsh-css-rewrite-test");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.css"), "body { background: url(img/whale.webp); }").unwrap();
+        fs::create_dir_all(dir.join("img")).unwrap();
+        fs::write(dir.join("img").join("whale.webp"), b"fake-webp").unwrap();
+
+        let css_path = dir.join("a.css");
+        let css = fs::read_to_string(&css_path).unwrap();
+        let out = rewrite_css_urls(&dir, &css_path, &css);
+        assert!(out.starts_with("body { background: url(\"data:image/webp;base64,"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scan_theme_dir_detects_skin_manifest_and_css() {
+        let dir = std::env::temp_dir().join("dsh-scan-test");
+        fs::create_dir_all(dir.join("assets")).unwrap();
+        fs::write(
+            dir.join("skin.json"),
+            r##"{"name":"测试主题","accent":"#123456","vars":{"--x":"1"}}"##,
+        )
+        .unwrap();
+        fs::write(dir.join("theme.css"), "body { color: red; }").unwrap();
+        fs::write(dir.join("assets").join("bg.webp"), b"webp").unwrap();
+
+        let value = scan_theme_dir(&dir).unwrap();
+        assert_eq!(value["name"], "测试主题");
+        assert_eq!(value["accent"], "#123456");
+        assert!(value["customCss"].as_str().unwrap().contains("red"));
+        assert!(value["background"].as_str().unwrap().starts_with("data:image/webp"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
