@@ -269,29 +269,72 @@
     document.body.append(host);
     elements.push(host);
 
+    const findContainer = (selectors) => {
+      for (const s of selectors) {
+        const el = document.querySelector(s);
+        if (el) return el;
+      }
+      return null;
+    };
+    const ensureRelative = (el) => {
+      if (el && getComputedStyle(el).position === 'static') el.style.position = 'relative';
+    };
+    const placeImage = (src, container, insideCss, fallbackCss) => {
+      if (!src) return null;
+      const img = document.createElement('img');
+      img.src = src;
+      img.alt = '';
+      img.setAttribute('aria-hidden', 'true');
+      if (container) {
+        ensureRelative(container);
+        img.style.cssText = 'position:absolute;pointer-events:none;z-index:9990;' + insideCss;
+        container.append(img);
+      } else {
+        img.style.cssText = fallbackCss;
+        document.body.append(img);
+      }
+      elements.push(img);
+      return img;
+    };
+
+    const sidebar = findContainer(['nav', 'aside', '[class*="sidebar"]', '[class*="sideBar"]', '[class*="left-panel"]', '[class*="leftPanel"]']);
+    const header = findContainer(['header', '[class*="header"]', '[class*="navbar"]', '[class*="titlebar"]', '[class*="top-bar"]', '[class*="topBar"]']);
+    const composer = findContainer(['textarea', '[contenteditable="true"]', '[class*="composer"]', '[class*="chat-input"]', '[class*="chatInput"]', '[class*="input-area"]', '[class*="inputArea"]']);
+    recordDiagnostic('web-dom-probe', true, `sidebar=${!!sidebar} header=${!!header} composer=${!!composer}`);
+
     const companion = addImage(
       pick('dayCompanion', 'nightCompanion'),
       'position:fixed;left:16px;bottom:16px;z-index:9999;pointer-events:none;max-width:180px;opacity:.9;',
     );
 
-    const topTrim = addImage(
+    const topTrim = placeImage(
       pick('dayTopTrim', 'nightTopTrim'),
+      header,
+      'top:0;left:50%;transform:translateX(-50%);width:100%;height:48px;object-fit:cover;object-position:top;opacity:.9;',
       'position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:9990;pointer-events:none;width:100%;height:64px;object-fit:cover;object-position:top;opacity:.9;',
     );
-    const bottomTrim = addImage(
+    const bottomTrim = placeImage(
       pick('dayBottomTrim', 'nightBottomTrim'),
+      composer ? composer.closest('form, [class*="composer"], [class*="chat-input"], [class*="input-area"], main, body') : null,
+      'bottom:-6px;left:50%;transform:translateX(-50%);width:100%;height:48px;object-fit:cover;object-position:bottom;opacity:.9;',
       'position:fixed;bottom:0;left:50%;transform:translateX(-50%);z-index:9990;pointer-events:none;width:100%;height:64px;object-fit:cover;object-position:bottom;opacity:.9;',
     );
-    const sidebarCorner = addImage(
+    const sidebarCorner = placeImage(
       pick('daySidebarCorner', 'nightSidebarCorner'),
+      sidebar,
+      'top:0;left:0;width:100px;opacity:.85;',
       'position:fixed;left:0;top:80px;z-index:9990;pointer-events:none;width:120px;opacity:.85;',
     );
-    const medallion = addImage(
+    const medallion = placeImage(
       pick('dayMedallion', 'nightMedallion'),
+      header,
+      'top:8px;right:8px;width:56px;opacity:.9;',
       'position:fixed;right:24px;top:24px;z-index:9990;pointer-events:none;width:72px;opacity:.9;',
     );
-    const composerRail = addImage(
+    const composerRail = placeImage(
       pick('dayComposerRail', 'nightComposerRail'),
+      composer ? composer.closest('form, [class*="composer"], [class*="chat-input"], [class*="input-area"], main') : null,
+      'bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);width:min(640px,100%);opacity:.85;',
       'position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:9990;pointer-events:none;width:min(720px,90vw);opacity:.85;',
     );
 
@@ -341,6 +384,21 @@
       if (composerRail) composerRail.src = pick('dayComposerRail', 'nightComposerRail');
     };
     media?.addEventListener?.('change', onChange);
+
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.textContent = isDark() ? '白昼' : '夜间';
+    toggle.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:10001;pointer-events:auto;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 14px;background:rgba(20,20,30,.55);color:#fff;font-size:12px;cursor:pointer;backdrop-filter:blur(6px);';
+    toggle.addEventListener('click', () => {
+      const nextDark = !isDark();
+      if (nextDark) document.body.setAttribute('data-ds-dark-theme', '');
+      else document.body.removeAttribute('data-ds-dark-theme');
+      document.documentElement.classList.toggle('dark', nextDark);
+      onChange();
+      toggle.textContent = nextDark ? '白昼' : '夜间';
+    });
+    document.body.append(toggle);
+    elements.push(toggle);
 
     webThemeCleanup = cleanup;
   }
