@@ -33,6 +33,10 @@ chain 定义在 `cordis.patch.yml`：
 ```
 
 插件会匹配请求当前的 `provider/model` 属于哪条 chain，并从该位置继续向后兜底。
+用户自选的模型不在预设链里时，会自动生成“当前模型 → 默认降级池”的动态链。
+
+每个供应商默认放 5 个候选模型：魔塔 5 个 → 百炼 5 个 → 基元律动 5 个；
+全部失败后停止任务，并在错误信息里复述原始输入。
 
 > 多模态图片路由的视觉侧调用不走 agent 事件，因此另外给 `dsh-llm-image-routing`
 > 打了 `fallbackChain` 补丁（见同目录 `image-routing-fallback-chain.patch`），
