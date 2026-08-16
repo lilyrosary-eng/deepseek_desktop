@@ -90,6 +90,7 @@ struct ScanState {
     accent: Option<String>,
     css_files: Vec<PathBuf>,
     images: Vec<PathBuf>,
+    preferred_backgrounds: Vec<PathBuf>,
     manifests: Vec<PathBuf>,
     vars: Map<String, Value>,
 }
@@ -294,8 +295,14 @@ fn image_score(path: &Path) -> u32 {
     score
 }
 
-fn pick_background(images: &[PathBuf]) -> Option<&PathBuf> {
-    images
+fn pick_background(state: &ScanState) -> Option<&PathBuf> {
+    if let Some(first) = state.preferred_backgrounds.first() {
+        if first.is_file() {
+            return Some(first);
+        }
+    }
+    state
+        .images
         .iter()
         .max_by(|a, b| {
             let sa = image_score(a);
@@ -344,6 +351,17 @@ fn read_manifest(path: &Path, state: &mut ScanState) {
         }
     }
 
+    let manifest_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    if let Some(bg) = obj.get("background").and_then(|v| v.as_str()) {
+        let candidate = manifest_dir.join(bg);
+        if candidate.is_file() && is_image_file(&candidate) {
+            state.preferred_backgrounds.push(candidate.clone());
+            if !state.images.contains(&candidate) {
+                state.images.push(candidate);
+            }
+        }
+    }
+
     // Some manifests carry a `theme` nested object.
     if let Some(theme) = obj.get("theme").and_then(|v| v.as_object()) {
         if state.name.is_none() {
@@ -363,6 +381,15 @@ fn read_manifest(path: &Path, state: &mut ScanState) {
                 state.vars.entry(k.clone()).or_insert_with(|| v.clone());
             }
         }
+        if let Some(bg) = theme.get("background").and_then(|v| v.as_str()) {
+            let candidate = manifest_dir.join(bg);
+            if candidate.is_file() && is_image_file(&candidate) {
+                state.preferred_backgrounds.push(candidate.clone());
+                if !state.images.contains(&candidate) {
+                    state.images.push(candidate);
+                }
+            }
+        }
     }
 }
 
@@ -380,27 +407,27 @@ fn scan_theme_dir(dir: &Path) -> Result<Value, String> {
         read_manifest(manifest, &mut state);
     }
 
-    let name = state.name.unwrap_or_else(|| {
+    let name = state.name.clone().unwrap_or_else(|| {
         dir.file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "导入主题".to_string())
     });
 
-    let accent = state.accent.unwrap_or_else(|| "#3b82f6".to_string());
+    let accent = state.accent.clone().unwrap_or_else(|| "#3b82f6".to_string());
     let custom_css = read_css(dir, &state.css_files);
-    let background = pick_background(&state.images).map(|p| read_data_url(p)).transpose()?;
+    let background = pick_background(&state).map(|p| read_data_url(p)).transpose()?;
 
     let detected = json!({
         "name": name,
         "accent": accent,
         "background": background,
         "customCss": custom_css,
-        "vars": Value::Object(state.vars),
+        "vars": Value::Object(state.vars.clone()),
         "detected": {
             "manifests": state.manifests.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
             "cssFiles": state.css_files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
             "images": state.images.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
-            "chosenImage": pick_background(&state.images).map(|p| p.display().to_string()),
+            "chosenImage": pick_background(&state).map(|p| p.display().to_string()),
         },
     });
 
