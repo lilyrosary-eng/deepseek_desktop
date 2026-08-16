@@ -115,6 +115,20 @@ pub fn spawn_harness(cwd: &Path, port: u16, log: File) -> io::Result<Child> {
         .current_dir(cwd)
         .stdout(log.try_clone()?)
         .stderr(log);
+
+    // 清除会污染 harness 子进程的环境变量。CodeBuddy IDE 通过 NODE_OPTIONS
+    // 注入 node-language-shim → node-safe-delete-shim，后者 hook 文件删除并在
+    // 单次删除 ≥50 个文件时抛 SAFE_DELETE_BULK_CONFIRM_REQUIRED（需要交互确认）。
+    // harness 每次启动都会在 healProfilesModuleFallback 重建 $DSH_HOME/profiles/
+    // node_modules 的扁平符号链，开发树与打包 runtime 的 installAnchor 不同，
+    // 旧链被删除时恰好触发该阈值，导致非交互子进程直接崩溃、端口从未开放。
+    command.env_remove("NODE_OPTIONS");
+    for (key, _) in std::env::vars() {
+        if key.starts_with("CODEBUDDY_") {
+            command.env_remove(&key);
+        }
+    }
+
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

@@ -35,6 +35,20 @@ fn status_label(status: u8) -> &'static str {
     HarnessStatus::from_u8(status).label()
 }
 
+/// Windows 的 `resource_dir()` 返回 verbatim 路径（`\\?\C:\...`），而 node 无法
+/// 解析 verbatim 前缀（`\\?\C:` 会被错当成 `C:`，导致 `EISDIR` 崩溃）。这里去掉
+/// `\\?\` / `\\?\UNC\` 前缀，还原成 node 能处理的普通路径。
+fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(stripped) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{}", stripped))
+    } else if let Some(stripped) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(stripped)
+    } else {
+        path.to_path_buf()
+    }
+}
+
 /// Resolve the directory containing the Harness CLI build.
 ///
 /// Priority:
@@ -47,9 +61,11 @@ fn resolve_harness_dir(app: &tauri::AppHandle) -> PathBuf {
         return PathBuf::from(dir);
     }
 
-    let dev_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("harness");
+    let dev_dir = strip_verbatim_prefix(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("harness"),
+    );
     let dev_ok = harness_bin(&dev_dir).is_ok();
 
     // Debug builds (pnpm tauri dev) should use the local harness source tree;
@@ -59,6 +75,7 @@ fn resolve_harness_dir(app: &tauri::AppHandle) -> PathBuf {
     }
 
     if let Ok(resource_dir) = app.path().resource_dir() {
+        let resource_dir = strip_verbatim_prefix(&resource_dir);
         for candidate in [
             resource_dir.join("harness"),
             resource_dir.join("resources").join("harness"),
