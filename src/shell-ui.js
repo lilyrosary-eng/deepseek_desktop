@@ -65,7 +65,9 @@
 
   function showError(msg) {
     if (TAURI && TAURI.dialog && TAURI.dialog.message) {
-      TAURI.dialog.message(msg, '提示');
+      Promise.resolve(TAURI.dialog.message(msg, '提示')).catch(() => {
+        if (typeof window !== 'undefined' && window.alert) window.alert(msg);
+      });
     } else if (typeof window !== 'undefined' && window.alert) {
       window.alert(msg);
     } else {
