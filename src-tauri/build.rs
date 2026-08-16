@@ -10,6 +10,7 @@ fn main() {
                 "append-diagnostic-log",
                 "install-theme-plugin",
                 "uninstall-theme-plugin",
+                "uninstall-all-theme-plugins",
                 "read-theme-web-assets",
             ]),
         ),

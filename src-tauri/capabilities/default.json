@@ -27,6 +27,7 @@
     "allow-append-diagnostic-log",
     "allow-install-theme-plugin",
     "allow-uninstall-theme-plugin",
+    "allow-uninstall-all-theme-plugins",
     "allow-read-theme-web-assets"
   ]
 }

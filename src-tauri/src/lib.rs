@@ -111,6 +111,7 @@ pub fn run() {
             theme::append_diagnostic_log,
             theme::install_theme_plugin,
             theme::uninstall_theme_plugin,
+            theme::uninstall_all_theme_plugins,
             theme::read_theme_web_assets,
         ])
         .setup(move |app| {

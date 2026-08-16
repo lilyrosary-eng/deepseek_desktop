@@ -706,6 +706,46 @@ pub fn uninstall_theme_plugin(app: AppHandle, package_name: String) -> Result<St
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+fn is_theme_plugin_spec(name: &str, spec: &Value) -> bool {
+    if name.contains("dsh-client-ui-skin") || name.contains("-skin-") {
+        return true;
+    }
+    if let Some(s) = spec.as_str() {
+        if let Some(path) = s.strip_prefix("link:") {
+            return Path::new(path).join("skin.json").is_file();
+        }
+    }
+    false
+}
+
+#[tauri::command(rename = "uninstall-all-theme-plugins")]
+pub fn uninstall_all_theme_plugins(app: AppHandle) -> Result<Vec<String>, String> {
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    let profile_pkg = home
+        .join(".dsh")
+        .join("profiles")
+        .join("web")
+        .join("package.json");
+    let text = fs::read_to_string(&profile_pkg).map_err(|e| e.to_string())?;
+    let value: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let mut candidates = Vec::new();
+    if let Some(deps) = value.get("dependencies").and_then(|v| v.as_object()) {
+        for (name, spec) in deps {
+            if is_theme_plugin_spec(name, spec) {
+                candidates.push(name.clone());
+            }
+        }
+    }
+    let mut removed = Vec::new();
+    for name in candidates {
+        match uninstall_theme_plugin(app.clone(), name.clone()) {
+            Ok(_) => removed.push(name),
+            Err(e) => return Err(format!("卸载 {name} 失败: {e}")),
+        }
+    }
+    Ok(removed)
+}
+
 #[tauri::command(rename = "read-theme-web-assets")]
 pub fn read_theme_web_assets(plugin_root: String) -> Result<Value, String> {
     let root = PathBuf::from(plugin_root);

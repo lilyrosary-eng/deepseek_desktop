@@ -398,17 +398,14 @@
   }
 
   async function clearTheme() {
-    const oldPlugin = themeConfig && themeConfig.kind === 'plugin' && themeConfig.plugin
-      ? themeConfig.plugin.packageName
-      : null;
-    if (oldPlugin && rawInvoke) {
-      setSettingsStatus('正在停用当前主题插件…');
+    if (rawInvoke) {
+      setSettingsStatus('正在停用已安装的主题插件…');
       try {
-        const removed = await invoke('uninstall-theme-plugin', { packageName: oldPlugin });
-        recordDiagnostic('uninstall-theme-plugin', true, removed || oldPlugin);
+        const removed = await invoke('uninstall-all-theme-plugins');
+        recordDiagnostic('uninstall-all-theme-plugins', true, (removed || []).join(', ') || 'none');
       } catch (e) {
         const detail = e && e.message ? e.message : String(e);
-        recordDiagnostic('uninstall-theme-plugin', false, detail);
+        recordDiagnostic('uninstall-all-theme-plugins', false, detail);
         showError('停用主题插件失败：' + detail);
       }
     }
