@@ -220,7 +220,7 @@
       webThemeCleanup();
       webThemeCleanup = null;
     }
-    if (currentMode !== 'chat' || !themeConfig || themeConfig.kind !== 'plugin' || !themeConfig.plugin?.root) {
+    if (currentMode !== 'chat' || !themeConfig || !themeConfig.plugin?.root) {
       return;
     }
     let assets;
@@ -287,6 +287,23 @@
     if (!imported || imported.kind !== 'plugin' || !imported.plugin || !imported.plugin.root) {
       return null;
     }
+    const nextPackage = imported.plugin.packageName;
+    const currentPackage = themeConfig && themeConfig.kind === 'plugin' && themeConfig.plugin
+      ? themeConfig.plugin.packageName
+      : null;
+
+    if (currentPackage && currentPackage !== nextPackage) {
+      setSettingsStatus('正在停用当前主题插件…');
+      try {
+        const removed = await invoke('uninstall-theme-plugin', { packageName: currentPackage });
+        recordDiagnostic('uninstall-theme-plugin', true, removed || currentPackage);
+      } catch (e) {
+        const detail = e && e.message ? e.message : String(e);
+        recordDiagnostic('uninstall-theme-plugin', false, detail);
+        throw new Error('停用旧主题插件失败：' + detail);
+      }
+    }
+
     setSettingsStatus('检测到插件皮肤，正在安装到 Harness…');
     const result = await invoke('install-theme-plugin', { pluginPath: imported.plugin.root });
     recordDiagnostic('install-theme-plugin', true, result || 'installed');
@@ -381,6 +398,21 @@
   }
 
   async function clearTheme() {
+    const oldPlugin = themeConfig && themeConfig.kind === 'plugin' && themeConfig.plugin
+      ? themeConfig.plugin.packageName
+      : null;
+    if (oldPlugin && rawInvoke) {
+      setSettingsStatus('正在停用当前主题插件…');
+      try {
+        const removed = await invoke('uninstall-theme-plugin', { packageName: oldPlugin });
+        recordDiagnostic('uninstall-theme-plugin', true, removed || oldPlugin);
+      } catch (e) {
+        const detail = e && e.message ? e.message : String(e);
+        recordDiagnostic('uninstall-theme-plugin', false, detail);
+        showError('停用主题插件失败：' + detail);
+      }
+    }
+
     themeConfig = { name: '默认', background: null, customCss: '', vars: {} };
     if (rawInvoke) {
       try {

@@ -9,6 +9,7 @@ fn main() {
                 "pick-theme-archive",
                 "append-diagnostic-log",
                 "install-theme-plugin",
+                "uninstall-theme-plugin",
                 "read-theme-web-assets",
             ]),
         ),

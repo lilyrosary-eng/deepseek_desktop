@@ -26,6 +26,7 @@
     "allow-pick-theme-archive",
     "allow-append-diagnostic-log",
     "allow-install-theme-plugin",
+    "allow-uninstall-theme-plugin",
     "allow-read-theme-web-assets"
   ]
 }

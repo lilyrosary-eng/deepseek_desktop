@@ -681,6 +681,31 @@ pub fn install_theme_plugin(app: AppHandle, plugin_path: String) -> Result<Strin
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+#[tauri::command(rename = "uninstall-theme-plugin")]
+pub fn uninstall_theme_plugin(app: AppHandle, package_name: String) -> Result<String, String> {
+    let harness_dir = crate::resolve_harness_dir(&app);
+    let bin = crate::harness::harness_bin(&harness_dir).map_err(|e| e.to_string())?;
+    let output = std::process::Command::new("node")
+        .arg(&bin)
+        .arg("plugin")
+        .arg("--profile")
+        .arg("web")
+        .arg("remove")
+        .arg(&package_name)
+        .current_dir(&harness_dir)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(if stderr.trim().is_empty() {
+            format!("dsh plugin remove failed with {}", output.status)
+        } else {
+            stderr.trim().to_string()
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
 #[tauri::command(rename = "read-theme-web-assets")]
 pub fn read_theme_web_assets(plugin_root: String) -> Result<Value, String> {
     let root = PathBuf::from(plugin_root);
