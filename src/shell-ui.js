@@ -147,6 +147,18 @@
     style.textContent = css;
   }
 
+  function detectionSummary(imported) {
+    const d = (imported && imported.detected) || {};
+    const manifests = Array.isArray(d.manifests) ? d.manifests.length : 0;
+    const cssFiles = Array.isArray(d.cssFiles) ? d.cssFiles.length : 0;
+    const images = Array.isArray(d.images) ? d.images.length : 0;
+    const parts = [];
+    if (manifests) parts.push(`${manifests} 个清单`);
+    if (cssFiles) parts.push(`${cssFiles} 个 CSS`);
+    if (images) parts.push(`${images} 张图片`);
+    return parts.length ? parts.join('、') : '未识别到明显主题内容';
+  }
+
   async function importThemeFolder() {
     if (!rawInvoke) {
       showError('当前环境不支持文件选择，请在 Tauri 桌面端使用。');
@@ -165,7 +177,7 @@
       });
       applyThemeStyle();
       renderThemePreview();
-      setSettingsStatus('已导入主题：' + (imported.name || '未命名'));
+      setSettingsStatus('已导入主题：' + (imported.name || '未命名') + '（' + detectionSummary(imported) + '）');
     } catch (e) {
       logError('import theme folder', e);
       showError('导入主题失败：' + (e && e.message ? e.message : e));
@@ -190,7 +202,7 @@
       });
       applyThemeStyle();
       renderThemePreview();
-      setSettingsStatus('已解压并导入主题：' + (imported.name || '未命名'));
+      setSettingsStatus('已解压并导入主题：' + (imported.name || '未命名') + '（' + detectionSummary(imported) + '）');
     } catch (e) {
       logError('import theme archive', e);
       showError('导入主题失败：' + (e && e.message ? e.message : e));
