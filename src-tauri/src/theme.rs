@@ -231,6 +231,7 @@ fn rewrite_css_urls(root: &Path, css_path: &Path, css: &str) -> String {
         };
 
         let raw = inner.trim();
+        let quoted = matches!(quote, Some('"') | Some('\''));
         let skip = raw.starts_with("data:")
             || raw.starts_with("http://")
             || raw.starts_with("https://")
@@ -252,11 +253,13 @@ fn rewrite_css_urls(root: &Path, css_path: &Path, css: &str) -> String {
             .join(raw.trim_matches('"').trim_matches('\''));
         if let Ok(data_url) = read_data_url(&candidate) {
             result.push_str(&format!("url(\"{data_url}\")"));
+            // The replacement already includes the closing parenthesis.
+            i = start + end_offset.min(trimmed.len()) + if quoted { 1 } else { 0 };
         } else {
             result.push_str("url(");
             result.push_str(&trimmed[..end_offset.min(trimmed.len())]);
+            i = start + end_offset.min(trimmed.len());
         }
-        i = start + end_offset.min(trimmed.len());
     }
     result
 }
@@ -554,7 +557,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("a.css"),
-            "body { background: url(img/whale.webp); }",
+            "body { background: url(img/whale.webp); }\n.x { background: url(\"img/whale.webp\"); }\n",
         )
         .unwrap();
         fs::create_dir_all(dir.join("img")).unwrap();
@@ -564,6 +567,9 @@ mod tests {
         let css = fs::read_to_string(&css_path).unwrap();
         let out = rewrite_css_urls(&dir, &css_path, &css);
         assert!(out.starts_with("body { background: url(\"data:image/webp;base64,"));
+        // The quoted form must not gain a duplicated closing parenthesis.
+        assert!(!out.contains("))\n"));
+        assert!(out.contains("url(\"data:image/webp;base64,"));
 
         let _ = fs::remove_dir_all(&dir);
     }
