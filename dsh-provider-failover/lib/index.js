@@ -82,7 +82,7 @@ export function apply(ctx, config = {}) {
         }
       }
       return next()
-    })
+    }, { prepend: true })
 
     agent.ctx.on('agent/turn-stopping', ({ agent: scopedAgent }) => {
       states.delete(scopedAgent)
