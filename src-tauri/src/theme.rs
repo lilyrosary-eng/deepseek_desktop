@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
+use flate2::read::GzDecoder;
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -474,6 +475,16 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn extract_tar_gz(tar_path: &Path, dest: &Path) -> Result<(), String> {
+    let file = File::open(tar_path).map_err(|e| format!("打开压缩包失败: {e}"))?;
+    let decoder = GzDecoder::new(file);
+    let mut archive = tar::Archive::new(decoder);
+    archive
+        .unpack(dest)
+        .map_err(|e| format!("解压 tar.gz 失败: {e}"))?;
+    Ok(())
+}
+
 #[tauri::command(name = "load-theme-config")]
 pub async fn load_theme_config(app: AppHandle) -> Result<Option<String>, String> {
     let path = theme_config_path(&app)?;
@@ -522,7 +533,7 @@ pub async fn pick_theme_archive(app: AppHandle) -> Result<Value, String> {
     let file = app
         .dialog()
         .file()
-        .add_filter("压缩包", &["zip"])
+        .add_filter("压缩包", &["zip", "tar.gz", "tgz"])
         .blocking_pick_file()
         .ok_or("未选择压缩包")?;
     let path = file.into_path().map_err(|e| e.to_string())?;
@@ -539,7 +550,14 @@ pub async fn pick_theme_archive(app: AppHandle) -> Result<Value, String> {
     let dest = dest_root.join(format!("archive-{stamp}"));
     fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
 
-    extract_zip(&path, &dest)?;
+    let lower = path.to_string_lossy().to_lowercase();
+    if lower.ends_with(".zip") {
+        extract_zip(&path, &dest)?;
+    } else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
+        extract_tar_gz(&path, &dest)?;
+    } else {
+        return Err("仅支持 zip / tar.gz / tgz 压缩包".to_string());
+    }
     scan_theme_dir(&dest)
 }
 
