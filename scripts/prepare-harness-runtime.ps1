@@ -1,51 +1,46 @@
 # Prepares a self-contained Harness runtime under src-tauri/resources/harness.
 #
 # This runtime is used when packaging the desktop app with `pnpm tauri build`.
-# It installs the published @deepseek-ai/dsh CLI (and its production dependency
-# closure) into the Tauri resource directory, which the Rust shell then locates
-# via resource_dir/harness.
+# It deploys the LOCAL @deepseek-ai/dsh CLI (and its production dependency
+# closure) from the harness workspace into the Tauri resource directory, so
+# local client UI changes are included in the packaged app. The Rust shell then
+# locates the runtime via resource_dir/harness.
 #
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File .\scripts\prepare-harness-runtime.ps1
 #
 # The generated directory is git-ignored; run this before `tauri build` on a
 # fresh checkout.
-param(
-    [string]$DshVersion = "0.1.0-rc.6"
-)
-
 $ErrorActionPreference = 'Stop'
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+$HarnessRoot = Join-Path $RepoRoot 'harness'
 $Dest = Join-Path $RepoRoot 'src-tauri\resources\harness'
 
-Write-Host "==> Preparing Harness runtime at $Dest"
+Write-Host "==> Preparing local Harness runtime at $Dest"
 if (Test-Path $Dest) {
     Remove-Item -Recurse -Force $Dest
 }
 New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 
-Write-Host "==> Installing @deepseek-ai/dsh@$DshVersion (production deps only)"
-npm install --prefix $Dest "@deepseek-ai/dsh@$DshVersion" --omit=dev --no-audit --no-fund
-if ($LASTEXITCODE -ne 0) {
-    throw "npm install failed"
+Write-Host "==> Deploying local @deepseek-ai/dsh (production deps only)"
+Push-Location $HarnessRoot
+try {
+    pnpm --filter @deepseek-ai/dsh deploy --prod --legacy $Dest
+    if ($LASTEXITCODE -ne 0) {
+        throw "pnpm deploy failed"
+    }
+}
+finally {
+    Pop-Location
 }
 
-Write-Host "==> Approving required install scripts (node-pty, koffi, etc.)"
-npm --prefix $Dest approve-scripts --all
-if ($LASTEXITCODE -ne 0) {
-    throw "npm approve-scripts failed"
-}
-
-Write-Host "==> Rebuilding native dependencies"
-npm --prefix $Dest rebuild
-if ($LASTEXITCODE -ne 0) {
-    throw "npm rebuild failed"
-}
-
-$Bin = Join-Path $Dest 'node_modules\@deepseek-ai\dsh\lib\bin.js'
+$Bin = Join-Path $Dest 'lib\bin.js'
 if (-not (Test-Path $Bin)) {
-    throw "runtime install did not produce $Bin"
+    $Bin = Join-Path $Dest 'node_modules\@deepseek-ai\dsh\lib\bin.js'
+}
+if (-not (Test-Path $Bin)) {
+    throw "runtime deploy did not produce lib/bin.js or node_modules/@deepseek-ai/dsh/lib/bin.js"
 }
 
 Write-Host "==> Done. Runtime size:"

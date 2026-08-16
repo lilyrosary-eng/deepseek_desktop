@@ -70,9 +70,10 @@ pub fn open_log_file(path: &Path) -> io::Result<File> {
 
 /// Locate the dsh CLI entry inside a harness runtime directory.
 ///
-/// Supports both layouts:
+/// Supports the layouts produced by the supported runtimes:
 /// - monorepo/vendored: `<cwd>/apps/cli/lib/bin.js`
 /// - npm/self-contained: `<cwd>/node_modules/@deepseek-ai/dsh/lib/bin.js`
+/// - pnpm deploy: `<cwd>/lib/bin.js`
 pub fn harness_bin(cwd: &Path) -> io::Result<PathBuf> {
     let candidates = [
         cwd.join("apps").join("cli").join("lib").join("bin.js"),
@@ -81,6 +82,7 @@ pub fn harness_bin(cwd: &Path) -> io::Result<PathBuf> {
             .join("dsh")
             .join("lib")
             .join("bin.js"),
+        cwd.join("lib").join("bin.js"),
     ];
 
     for bin in candidates {
@@ -92,7 +94,7 @@ pub fn harness_bin(cwd: &Path) -> io::Result<PathBuf> {
     Err(io::Error::new(
         io::ErrorKind::NotFound,
         format!(
-            "harness 构建产物缺失: {}（需要 apps/cli/lib/bin.js 或 node_modules/@deepseek-ai/dsh/lib/bin.js；开发环境先执行 pnpm install && pnpm run build，打包环境先执行 scripts/prepare-harness-runtime.ps1）",
+            "harness 构建产物缺失: {}（需要 apps/cli/lib/bin.js、node_modules/@deepseek-ai/dsh/lib/bin.js 或 lib/bin.js；开发环境先执行 pnpm install && pnpm run build，打包环境先执行 scripts/prepare-harness-runtime.ps1）",
             cwd.display()
         ),
     ))
