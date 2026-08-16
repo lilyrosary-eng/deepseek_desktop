@@ -1,0 +1,64 @@
+# 模型提供商配置示例：魔塔为主，百炼为辅，基元律动兜底
+#
+# 将以下片段合并到 ~/.dsh/settings.yaml 的 llm-pi-ai.providers 下。
+# 密钥不要写在这里：在 ~/.dsh/.credentials.yaml 中配置
+#   MODELSCOPE_API_KEY: ms-...
+#   DASHSCOPE_API_KEY: sk-...
+#   JIYUANLVDONG_API_KEY: sk_tr_...
+#
+# 注意：当前 dsh-llm-image-routing 只支持单个 fallbackProvider/fallbackModel，
+# 所以图片路由配置为百炼兜底；基元律动仍保留为可手动选择的兜底 provider。
+# 如需“三级自动切换”，需要额外开发 failover 插件。
+
+llm-pi-ai:
+  providers:
+    modelscope:
+      displayName: 魔塔
+      apiKeyEnv: MODELSCOPE_API_KEY
+      api: openai-completions
+      baseURL: https://api-inference.modelscope.cn/v1
+      models:
+        - id: deepseek-ai/DeepSeek-V4-Flash-0731
+          contextWindow: 1000000
+          name: DeepSeek-V4-Flash-0731
+        - id: Qwen/Qwen3-VL-32B-Instruct-FP8
+          contextWindow: 262144
+          input: [ text, image ]
+          name: Qwen3-VL-32B
+    bailian:
+      displayName: 百炼
+      apiKeyEnv: DASHSCOPE_API_KEY
+      api: openai-completions
+      baseURL: https://dashscope.aliyuncs.com/compatible-mode/v1
+      models:
+        - id: deepseek-v4-flash
+          contextWindow: 1000000
+          name: deepseek-v4-flash
+        - id: qwen3-vl-flash
+          contextWindow: 262144
+          input: [ text, image ]
+          name: qwen3-vl-flash
+    jiyuanlvdong:
+      displayName: 基元律动
+      apiKeyEnv: JIYUANLVDONG_API_KEY
+      api: openai-completions
+      baseURL: https://tokenrhythm.studio/v1
+      models:
+        - id: deepseek-v4-flash-0731
+          contextWindow: 1000000
+          name: deepseek-v4-flash-0731
+        - id: kimi-k2.5
+          contextWindow: 256000
+          input: [ text, image ]
+          name: kimi-k2.5
+
+# 默认模型：魔塔推理/文本模型
+agent-default-model:
+  provider: modelscope
+  model: deepseek-ai/DeepSeek-V4-Flash-0731
+
+# 图片路由：百炼视觉模型作为回退
+llm-image-routing:
+  mode: describe
+  fallbackProvider: bailian
+  fallbackModel: qwen3-vl-flash
