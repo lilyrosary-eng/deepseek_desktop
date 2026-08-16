@@ -174,7 +174,11 @@
           #app,
           .main-layout,
           [class*="layout"],
-          [class*="background"] {
+          [class*="background"],
+          [class*="frame"],
+          [class*="content"],
+          [class*="main"],
+          [class*="app"] {
             background: transparent !important;
           }
         `;
@@ -203,6 +207,13 @@
           --dsw-alias-bg-layer-1: transparent;
           --dsw-alias-bg-layer-2: transparent;
           --dsw-alias-bg-layer-3: transparent;
+          --dsw-alias-bg-module-platform: transparent;
+          --dsw-alias-bg-overlay: transparent;
+          --dsw-alias-bg-multi-select: transparent;
+          --dsw-alias-bg-mask-1: transparent;
+          --dsw-alias-bg-mask-2: transparent;
+          --dsw-alias-bg-mask-3: transparent;
+          --dsw-alias-bg-skeleton: transparent;
           --dsw-specific-menu: transparent;
         }
       `;
