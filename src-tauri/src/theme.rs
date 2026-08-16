@@ -896,7 +896,15 @@ pub fn read_theme_web_assets(plugin_root: String) -> Result<Value, String> {
     if !generated.is_file() {
         return Ok(Value::Null);
     }
-    Ok(web_assets_from_generated(&generated))
+    // The full asset set contains several multi-megabyte data URIs; sending all
+    // of them to the chat page can freeze the renderer. Only ship the core
+    // scene + companion images to the web adapter for now.
+    Ok(json!({
+        "dayScene": extract_ts_data_uri(&generated, "DEEP_WHALE_DAY_SCENE"),
+        "nightScene": extract_ts_data_uri(&generated, "DEEP_WHALE_NIGHT_SCENE"),
+        "dayCompanion": extract_ts_data_uri(&generated, "DEEP_WHALE_DAY_COMPANION"),
+        "nightCompanion": extract_ts_data_uri(&generated, "DEEP_WHALE_NIGHT_COMPANION"),
+    }))
 }
 
 /// A small self-test used by `cargo test`.

@@ -276,57 +276,12 @@
     document.body.append(host);
     elements.push(host);
 
-    const findContainer = (selectors) => {
-      for (const s of selectors) {
-        const el = document.querySelector(s);
-        if (el) return el;
-      }
-      return null;
-    };
-    const ensureRelative = (el) => {
-      if (el && getComputedStyle(el).position === 'static') el.style.position = 'relative';
-    };
-    const placeImage = (src, container, insideCss, fallbackCss) => {
-      if (!src) return null;
-      const img = document.createElement('img');
-      img.src = src;
-      img.alt = '';
-      img.setAttribute('aria-hidden', 'true');
-      if (container) {
-        ensureRelative(container);
-        img.style.cssText = 'position:absolute;pointer-events:none;z-index:9990;' + insideCss;
-        container.append(img);
-      } else {
-        img.style.cssText = fallbackCss;
-        document.body.append(img);
-      }
-      elements.push(img);
-      return img;
-    };
-
-    const sidebar = findContainer([
-      'nav',
-      'aside',
-      '[role="complementary"]',
-      '[role="navigation"]',
-      '[class*="sidebar"]',
-      '[class*="sideBar"]',
-      '[class*="left-panel"]',
-      '[class*="leftPanel"]',
-      '[class*="conversation"]',
-      '[class*="chat-list"]',
-      '[class*="chatList"]',
-      '[class*="history"]',
-      '[class*="session"]',
-      '[class*="thread"]',
-      '[class*="menu"]',
-      '[aria-label*="sidebar" i]',
-      '[aria-label*="对话" i]',
-      '[aria-label*="会话" i]',
-      '[aria-label*="聊天" i]',
-    ]);
-    const header = findContainer(['header', '[class*="header"]', '[class*="navbar"]', '[class*="titlebar"]', '[class*="top-bar"]', '[class*="topBar"]']);
-    const composer = findContainer(['textarea', '[contenteditable="true"]', '[class*="composer"]', '[class*="chat-input"]', '[class*="chatInput"]', '[class*="input-area"]', '[class*="inputArea"]']);
+    // Probe only. Heavy decorative images are currently disabled on the web
+    // version: their multi-megabyte data URIs freeze chat.deepseek.com's
+    // renderer, which makes the whole UI appear to disappear.
+    const sidebar = document.querySelector('nav, aside, [role="complementary"], [role="navigation"], [class*="sidebar"], [class*="sideBar"], [class*="conversation"], [class*="chat-list"], [class*="chatList"], [class*="history"]');
+    const header = document.querySelector('header, [class*="header"], [class*="navbar"], [class*="titlebar"], [class*="top-bar"], [class*="topBar"]');
+    const composer = document.querySelector('textarea, [contenteditable="true"], [class*="composer"], [class*="chat-input"], [class*="chatInput"], [class*="input-area"], [class*="inputArea"]');
     recordDiagnostic('web-dom-probe', true, `sidebar=${!!sidebar} header=${!!header} composer=${!!composer}`);
 
     const companion = addImage(
@@ -334,81 +289,10 @@
       'position:fixed;left:16px;bottom:16px;z-index:9999;pointer-events:none;max-width:180px;opacity:.9;',
     );
 
-    const topTrim = placeImage(
-      pick('dayTopTrim', 'nightTopTrim'),
-      header,
-      'top:0;left:50%;transform:translateX(-50%);width:100%;height:48px;object-fit:cover;object-position:top;opacity:.9;',
-      'position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:9990;pointer-events:none;width:100%;height:64px;object-fit:cover;object-position:top;opacity:.9;',
-    );
-    const bottomTrim = placeImage(
-      pick('dayBottomTrim', 'nightBottomTrim'),
-      composer ? composer.closest('form, [class*="composer"], [class*="chat-input"], [class*="input-area"], main, body') : null,
-      'bottom:-6px;left:50%;transform:translateX(-50%);width:100%;height:48px;object-fit:cover;object-position:bottom;opacity:.9;',
-      'position:fixed;bottom:0;left:50%;transform:translateX(-50%);z-index:9990;pointer-events:none;width:100%;height:64px;object-fit:cover;object-position:bottom;opacity:.9;',
-    );
-    const sidebarCorner = placeImage(
-      pick('daySidebarCorner', 'nightSidebarCorner'),
-      sidebar,
-      'top:0;left:0;width:100px;opacity:.85;',
-      'position:fixed;left:0;top:80px;z-index:9990;pointer-events:none;width:120px;opacity:.85;',
-    );
-    const medallion = placeImage(
-      pick('dayMedallion', 'nightMedallion'),
-      header,
-      'top:8px;right:8px;width:56px;opacity:.9;',
-      'position:fixed;right:24px;top:24px;z-index:9990;pointer-events:none;width:72px;opacity:.9;',
-    );
-    const composerRail = placeImage(
-      pick('dayComposerRail', 'nightComposerRail'),
-      composer ? composer.closest('form, [class*="composer"], [class*="chat-input"], [class*="input-area"], main') : null,
-      'bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);width:min(640px,100%);opacity:.85;',
-      'position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:9990;pointer-events:none;width:min(720px,90vw);opacity:.85;',
-    );
-
-    // Lightweight atmosphere: bubbles by day, stars by night.
-    const style = document.createElement('style');
-    style.dataset.skinChrome = 'web-plugin-atmosphere-style';
-    style.textContent = `
-      @keyframes dshWebBubbleRise {
-        0% { transform: translateY(0) translateX(0); opacity: 0; }
-        10% { opacity: .7; }
-        100% { transform: translateY(-110vh) translateX(var(--drift, 0px)); opacity: 0; }
-      }
-      @keyframes dshWebStarDrift {
-        0% { transform: translate(0, 0); opacity: 0; }
-        10% { opacity: .8; }
-        100% { transform: translate(var(--drift, 20px), -60vh); opacity: 0; }
-      }
-    `;
-    document.head.append(style);
-    elements.push(style);
-
-    const atmosphere = document.createElement('div');
-    atmosphere.setAttribute('aria-hidden', 'true');
-    atmosphere.style.cssText = 'position:fixed;inset:0;z-index:9980;pointer-events:none;overflow:hidden;';
-    const dark = isDark();
-    for (let i = 0; i < 18; i++) {
-      const p = document.createElement('span');
-      const size = dark ? (2 + Math.random() * 2) : (4 + Math.random() * 6);
-      const left = Math.random() * 100;
-      const duration = 12 + Math.random() * 12;
-      const delay = -Math.random() * 20;
-      const drift = (Math.random() * 60 - 30).toFixed(1);
-      p.style.cssText = `position:absolute;left:${left}%;bottom:-20px;width:${size}px;height:${size}px;border-radius:50%;background:${dark ? 'rgba(255,255,255,.7)' : 'rgba(180,220,255,.6)'};animation:${dark ? 'dshWebStarDrift' : 'dshWebBubbleRise'} ${duration}s linear ${delay}s infinite;--drift:${drift}px;`;
-      atmosphere.append(p);
-    }
-    document.body.append(atmosphere);
-    elements.push(atmosphere);
-
     const media = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-color-scheme: dark)') : null;
     const onChange = () => {
       host.style.backgroundImage = `url("${pick('dayScene', 'nightScene')}")`;
       if (companion) companion.src = pick('dayCompanion', 'nightCompanion');
-      if (topTrim) topTrim.src = pick('dayTopTrim', 'nightTopTrim');
-      if (bottomTrim) bottomTrim.src = pick('dayBottomTrim', 'nightBottomTrim');
-      if (sidebarCorner) sidebarCorner.src = pick('daySidebarCorner', 'nightSidebarCorner');
-      if (medallion) medallion.src = pick('dayMedallion', 'nightMedallion');
-      if (composerRail) composerRail.src = pick('dayComposerRail', 'nightComposerRail');
     };
     media?.addEventListener?.('change', onChange);
 
