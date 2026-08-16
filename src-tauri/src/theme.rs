@@ -656,20 +656,52 @@ pub fn append_diagnostic_log(app: AppHandle, line: String) -> Result<(), String>
     writeln!(file, "{line}").map_err(|e| e.to_string())
 }
 
+/// Build a PATH that includes common pnpm shim locations. The GUI process may
+/// be launched without the user shell's PATH, and `dsh plugin` shells out to
+/// `pnpm`; without this the remove/add would fail with "pnpm not recognized".
+fn pnpm_path_env() -> Option<std::ffi::OsString> {
+    let current = std::env::var_os("PATH")?;
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))?;
+    let home_path = PathBuf::from(home);
+    let dirs = vec![
+        home_path.join("AppData").join("Roaming").join("npm"),
+        home_path.join("AppData").join("Local").join("pnpm"),
+        PathBuf::from("C:\\Program Files\\nodejs"),
+    ];
+    let mut parts: Vec<PathBuf> = Vec::new();
+    for dir in dirs {
+        if dir.is_dir() {
+            parts.push(dir);
+        }
+    }
+    parts.push(PathBuf::from(current));
+    let sep = if cfg!(windows) { ";" } else { ":" };
+    Some(parts
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join(&sep.to_string())
+        .into())
+}
+
 #[tauri::command(rename = "install-theme-plugin")]
 pub fn install_theme_plugin(app: AppHandle, plugin_path: String) -> Result<String, String> {
     let harness_dir = crate::resolve_harness_dir(&app);
     let bin = crate::harness::harness_bin(&harness_dir).map_err(|e| e.to_string())?;
-    let output = std::process::Command::new("node")
+    let mut command = std::process::Command::new("node");
+    command
         .arg(&bin)
         .arg("plugin")
         .arg("--profile")
         .arg("web")
         .arg("add")
         .arg(&plugin_path)
-        .current_dir(&harness_dir)
-        .output()
-        .map_err(|e| e.to_string())?;
+        .current_dir(&harness_dir);
+    if let Some(path) = pnpm_path_env() {
+        command.env("PATH", path);
+    }
+    let output = command.output().map_err(|e| e.to_string())?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(if stderr.trim().is_empty() {
@@ -685,16 +717,19 @@ pub fn install_theme_plugin(app: AppHandle, plugin_path: String) -> Result<Strin
 pub fn uninstall_theme_plugin(app: AppHandle, package_name: String) -> Result<String, String> {
     let harness_dir = crate::resolve_harness_dir(&app);
     let bin = crate::harness::harness_bin(&harness_dir).map_err(|e| e.to_string())?;
-    let output = std::process::Command::new("node")
+    let mut command = std::process::Command::new("node");
+    command
         .arg(&bin)
         .arg("plugin")
         .arg("--profile")
         .arg("web")
         .arg("remove")
         .arg(&package_name)
-        .current_dir(&harness_dir)
-        .output()
-        .map_err(|e| e.to_string())?;
+        .current_dir(&harness_dir);
+    if let Some(path) = pnpm_path_env() {
+        command.env("PATH", path);
+    }
+    let output = command.output().map_err(|e| e.to_string())?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(if stderr.trim().is_empty() {
