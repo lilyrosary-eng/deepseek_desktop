@@ -174,7 +174,11 @@ mod tests {
     fn wait_for_port_true_when_listener_open() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
-        assert!(wait_for_port(&addr, Duration::from_secs(2), Duration::from_millis(20)));
+        assert!(wait_for_port(
+            &addr,
+            Duration::from_secs(2),
+            Duration::from_millis(20)
+        ));
     }
 
     #[test]
@@ -182,7 +186,11 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
-        assert!(!wait_for_port(&addr, Duration::from_millis(250), Duration::from_millis(30)));
+        assert!(!wait_for_port(
+            &addr,
+            Duration::from_millis(250),
+            Duration::from_millis(30)
+        ));
     }
 
     #[test]

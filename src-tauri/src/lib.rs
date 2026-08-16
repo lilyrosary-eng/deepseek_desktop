@@ -47,7 +47,9 @@ fn resolve_harness_dir(app: &tauri::AppHandle) -> PathBuf {
         return PathBuf::from(dir);
     }
 
-    let dev_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("harness");
+    let dev_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("harness");
     let dev_ok = harness_bin(&dev_dir).is_ok();
 
     // Debug builds (pnpm tauri dev) should use the local harness source tree;

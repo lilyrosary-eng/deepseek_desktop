@@ -65,7 +65,10 @@ fn read_data_url(path: &Path) -> Result<String, String> {
 
 fn is_image_file(path: &Path) -> bool {
     matches!(
-        path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).as_deref(),
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_lowercase())
+            .as_deref(),
         Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg")
     )
 }
@@ -80,7 +83,12 @@ fn is_css_file(path: &Path) -> bool {
 fn is_manifest_name(name: &str) -> bool {
     matches!(
         name.to_lowercase().as_str(),
-        "skin.json" | "theme.json" | "theme.config.json" | "theme-manifest.json" | "manifest.json" | "package.json"
+        "skin.json"
+            | "theme.json"
+            | "theme.config.json"
+            | "theme-manifest.json"
+            | "manifest.json"
+            | "package.json"
     )
 }
 
@@ -238,7 +246,10 @@ fn rewrite_css_urls(root: &Path, css_path: &Path, css: &str) -> String {
             continue;
         }
 
-        let candidate = css_path.parent().unwrap_or(root).join(raw.trim_matches('"').trim_matches('\''));
+        let candidate = css_path
+            .parent()
+            .unwrap_or(root)
+            .join(raw.trim_matches('"').trim_matches('\''));
         if let Ok(data_url) = read_data_url(&candidate) {
             result.push_str(&format!("url(\"{data_url}\")"));
         } else {
@@ -301,18 +312,15 @@ fn pick_background(state: &ScanState) -> Option<&PathBuf> {
             return Some(first);
         }
     }
-    state
-        .images
-        .iter()
-        .max_by(|a, b| {
-            let sa = image_score(a);
-            let sb = image_score(b);
-            sa.cmp(&sb).then_with(|| {
-                let la = fs::metadata(a).map(|m| m.len()).unwrap_or(u64::MAX);
-                let lb = fs::metadata(b).map(|m| m.len()).unwrap_or(u64::MAX);
-                la.cmp(&lb)
-            })
+    state.images.iter().max_by(|a, b| {
+        let sa = image_score(a);
+        let sb = image_score(b);
+        sa.cmp(&sb).then_with(|| {
+            let la = fs::metadata(a).map(|m| m.len()).unwrap_or(u64::MAX);
+            let lb = fs::metadata(b).map(|m| m.len()).unwrap_or(u64::MAX);
+            la.cmp(&lb)
         })
+    })
 }
 
 fn read_manifest(path: &Path, state: &mut ScanState) {
@@ -413,9 +421,14 @@ fn scan_theme_dir(dir: &Path) -> Result<Value, String> {
             .unwrap_or_else(|| "导入主题".to_string())
     });
 
-    let accent = state.accent.clone().unwrap_or_else(|| "#3b82f6".to_string());
+    let accent = state
+        .accent
+        .clone()
+        .unwrap_or_else(|| "#3b82f6".to_string());
     let custom_css = read_css(dir, &state.css_files);
-    let background = pick_background(&state).map(|p| read_data_url(p)).transpose()?;
+    let background = pick_background(&state)
+        .map(|p| read_data_url(p))
+        .transpose()?;
 
     let detected = json!({
         "name": name,
@@ -464,7 +477,9 @@ pub async fn load_theme_config(app: AppHandle) -> Result<Option<String>, String>
     if !path.exists() {
         return Ok(None);
     }
-    fs::read_to_string(&path).map(Some).map_err(|e| e.to_string())
+    fs::read_to_string(&path)
+        .map(Some)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command(name = "save-theme-config")]
@@ -537,7 +552,11 @@ mod tests {
     fn css_rewrite_turns_relative_urls_into_data_urls() {
         let dir = std::env::temp_dir().join("dsh-css-rewrite-test");
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("a.css"), "body { background: url(img/whale.webp); }").unwrap();
+        fs::write(
+            dir.join("a.css"),
+            "body { background: url(img/whale.webp); }",
+        )
+        .unwrap();
         fs::create_dir_all(dir.join("img")).unwrap();
         fs::write(dir.join("img").join("whale.webp"), b"fake-webp").unwrap();
 
@@ -565,7 +584,10 @@ mod tests {
         assert_eq!(value["name"], "测试主题");
         assert_eq!(value["accent"], "#123456");
         assert!(value["customCss"].as_str().unwrap().contains("red"));
-        assert!(value["background"].as_str().unwrap().starts_with("data:image/webp"));
+        assert!(value["background"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/webp"));
 
         let _ = fs::remove_dir_all(&dir);
     }
