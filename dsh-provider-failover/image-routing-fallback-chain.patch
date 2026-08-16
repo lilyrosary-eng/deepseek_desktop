@@ -1,0 +1,80 @@
+﻿git : warning: in the working copy of 'got-up/dsh-llm-image-routing-index.ts.orig', LF will be replaced by CRLF the nex
+t time Git touches it
+At line:1 char:129
++ ... ew($false); git diff --no-index -- got-up/dsh-llm-image-routing-index ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: in the... Git touches it:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+warning: in the working copy of 'C:\Users\Rosary\.dsh\plugins\dsh-llm-image-routing\src\index.ts', LF will be replaced 
+by CRLF the next time Git touches it
+diff --git a/got-up/dsh-llm-image-routing-index.ts.orig "b/C:\\Users\\Rosary\\.dsh\\plugins\\dsh-llm-image-routing\\src\\index.ts"
+index d4d1a22..528a7f4 100644
+--- a/got-up/dsh-llm-image-routing-index.ts.orig
++++ "b/C:\\Users\\Rosary\\.dsh\\plugins\\dsh-llm-image-routing\\src\\index.ts"
+@@ -113,6 +113,12 @@ export interface Config {
+   fallbackProvider?: string
+   /** Provider-owned model id of the fallback image-capable model; omitted discovers one from the catalog. */
+   fallbackModel?: string
++  /**
++   * Ordered fallback chain of image-capable models. When set, it takes
++   * precedence over the single `fallbackProvider`/`fallbackModel` pair and is
++   * tried in order until one declares image input.
++   */
++  fallbackChain?: Array<{ provider: string; model: string }>
+   /** UI notice line template; `{model}` is replaced with the fallback display name. */
+   noticeTemplate?: string
+   /** Instruction the vision model follows when describing a new upload. */
+@@ -139,6 +145,8 @@ interface ResolvedConfig {
+   mode: ImageRoutingMode
+   /** Pinned fallback route, or undefined for catalog discovery. */
+   fallbackRoute: { provider: string; model: string } | undefined
++  /** Ordered fallback chain; empty when not configured. */
++  fallbackChain: Array<{ provider: string; model: string }>
+   /** Notice line template; `{model}` is replaced with the fallback display name. */
+   noticeTemplate: string
+   /** Instruction the vision model follows when describing a new upload. */
+@@ -170,6 +178,12 @@ function resolveConfig(config: Config): ResolvedConfig {
+   if (fallbackModel !== undefined && fallbackModel.length === 0) {
+     throw new Error('llm-image-routing: fallbackModel must not be empty when set')
+   }
++  const fallbackChain = config.fallbackChain ?? []
++  for (const [index, entry] of fallbackChain.entries()) {
++    if (entry.provider.length === 0 || entry.model.length === 0) {
++      throw new Error(`llm-image-routing: fallbackChain[${index}] provider and model must be non-empty`)
++    }
++  }
+   if (noticeTemplate.length === 0) {
+     throw new Error('llm-image-routing: noticeTemplate must not be empty')
+   }
+@@ -186,6 +200,7 @@ function resolveConfig(config: Config): ResolvedConfig {
+     fallbackRoute: fallbackProvider === undefined || fallbackModel === undefined
+       ? undefined
+       : { provider: fallbackProvider, model: fallbackModel },
++    fallbackChain,
+     noticeTemplate,
+     describePrompt,
+     descriptionSummaryTemplate,
+@@ -197,6 +212,10 @@ export const Config: z<Config> = z.object({
+   mode: z.union([z.const(IMAGE_MODE_ROUTE), z.const(IMAGE_MODE_DESCRIBE)]).default(IMAGE_MODE_ROUTE),
+   fallbackProvider: z.string(),
+   fallbackModel: z.string(),
++  fallbackChain: z.array(z.object({
++    provider: z.string().required(),
++    model: z.string().required(),
++  })),
+   noticeTemplate: z.string().default(DEFAULT_NOTICE_TEMPLATE),
+   describePrompt: z.string().default(DEFAULT_DESCRIBE_PROMPT),
+   descriptionSummaryTemplate: z.string().default(DEFAULT_DESCRIPTION_SUMMARY_TEMPLATE),
+@@ -389,6 +408,11 @@ export class ImageRouting extends Service {
+ 
+   /** Resolve the configured fallback, else the first catalog model declaring image input. */
+   private async findFallback(current: ModelSelection): Promise<ModelSelection | undefined> {
++    for (const entry of this.current().fallbackChain) {
++      if (entry.provider === current.provider && entry.model === current.model) continue
++      const info = await this.safeModelInfo(entry.provider, entry.model)
++      if (declaresImage(info)) return { provider: entry.provider, model: entry.model }
++    }
+     const fallbackRoute = this.current().fallbackRoute
+     if (fallbackRoute !== undefined) {
+       const { provider, model } = fallbackRoute

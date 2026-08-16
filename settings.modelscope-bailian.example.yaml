@@ -6,9 +6,10 @@
 #   DASHSCOPE_API_KEY: sk-...
 #   JIYUANLVDONG_API_KEY: sk_tr_...
 #
-# 注意：当前 dsh-llm-image-routing 只支持单个 fallbackProvider/fallbackModel，
-# 所以图片路由配置为百炼兜底；基元律动仍保留为可手动选择的兜底 provider。
-# 如需“三级自动切换”，需要额外开发 failover 插件。
+# 三级自动切换由 dsh-provider-failover 插件 + 打了 fallbackChain 补丁的
+# dsh-llm-image-routing 共同实现：
+# - 推理/文本请求：dsh-provider-failover 按 reasoning chain 切换
+# - 图片路由视觉调用：dsh-llm-image-routing 的 fallbackChain 按 vision chain 切换
 
 llm-pi-ai:
   providers:
@@ -57,8 +58,13 @@ agent-default-model:
   provider: modelscope
   model: deepseek-ai/DeepSeek-V4-Flash-0731
 
-# 图片路由：百炼视觉模型作为回退
+# 图片路由：视觉模型按 魔塔 → 百炼 → 基元律动 依次兜底
 llm-image-routing:
   mode: describe
-  fallbackProvider: bailian
-  fallbackModel: qwen3-vl-flash
+  fallbackChain:
+    - provider: modelscope
+      model: Qwen/Qwen3-VL-32B-Instruct-FP8
+    - provider: bailian
+      model: qwen3-vl-flash
+    - provider: jiyuanlvdong
+      model: kimi-k2.5
