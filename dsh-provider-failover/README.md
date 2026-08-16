@@ -1,0 +1,64 @@
+# dsh-provider-failover
+
+DeepSeek Harness 插件：按顺序自动切换模型提供商（魔塔 → 百炼 → 基元律动兜底）。
+
+当一次请求失败时，插件会在当前 chain 中前进到下一个 `provider/model` 并让 agent 重试；同一轮后续请求继续使用已切换到的 provider，直到轮次结束或出错后重置。
+
+## 配置
+
+chain 定义在 `cordis.patch.yml`：
+
+```yaml
+- insert:
+    - id: provider-failover
+      name: dsh-provider-failover
+      config:
+        chains:
+          - id: reasoning
+            selections:
+              - provider: modelscope
+                model: deepseek-ai/DeepSeek-V4-Flash-0731
+              - provider: bailian
+                model: deepseek-v4-flash
+              - provider: jiyuanlvdong
+                model: deepseek-v4-flash-0731
+          - id: vision
+            selections:
+              - provider: modelscope
+                model: Qwen/Qwen3-VL-32B-Instruct-FP8
+              - provider: bailian
+                model: qwen3-vl-flash
+              - provider: jiyuanlvdong
+                model: kimi-k2.5
+```
+
+插件会匹配请求当前的 `provider/model` 属于哪条 chain，并从该位置继续向后兜底。
+
+## 安装到 web profile
+
+在 `~/.dsh/profiles/web/package.json` 中加入依赖与 bundle：
+
+```json
+{
+  "dependencies": {
+    "dsh-provider-failover": "link:C:/Users/Rosary/Desktop/deepseek_desktop/dsh-provider-failover"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app",
+        "dsh-provider-failover"
+      ]
+    }
+  }
+}
+```
+
+然后在 `~/.dsh/profiles/web` 下执行：
+
+```sh
+pnpm install
+```
+
+重启 `dsh web` / DeepSeek 桌面助手即可生效。

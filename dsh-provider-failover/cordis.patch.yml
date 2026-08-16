@@ -1,0 +1,25 @@
+# dsh-provider-failover bundle layer.
+#
+# Mounts the plugin row with an ordered provider chain. Profile/settings
+# patches can override this row's config later (later layers win per row).
+- insert:
+    - id: provider-failover
+      name: dsh-provider-failover
+      config:
+        chains:
+          - id: reasoning
+            selections:
+              - provider: modelscope
+                model: deepseek-ai/DeepSeek-V4-Flash-0731
+              - provider: bailian
+                model: deepseek-v4-flash
+              - provider: jiyuanlvdong
+                model: deepseek-v4-flash-0731
+          - id: vision
+            selections:
+              - provider: modelscope
+                model: Qwen/Qwen3-VL-32B-Instruct-FP8
+              - provider: bailian
+                model: qwen3-vl-flash
+              - provider: jiyuanlvdong
+                model: kimi-k2.5
