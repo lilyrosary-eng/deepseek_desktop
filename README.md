@@ -54,10 +54,10 @@
    pnpm tauri build
    ```
 
-   该脚本会把本地 `harness/` 工作区中的 `@deepseek-ai/dsh` CLI 及其生产依赖
-   部署到 `src-tauri/resources/harness/`（约 250MB，已 gitignore），确保本地
-   Harness/客户端 UI 修改也包含在安装包内；Tauri 会把它作为
-   `bundle.resources` 打进安装包。
+   该脚本会把发布版 `@deepseek-ai/dsh` CLI 及其生产依赖安装到
+   `src-tauri/resources/harness/`（约 250MB，已 gitignore），并把本地修改过的
+   客户端包（如 `ui-model-selection`）的构建产物覆盖进去，确保本地 UI 修改也
+   包含在安装包内；Tauri 会把它作为 `bundle.resources` 打进安装包。
 
 ### 环境变量
 
@@ -83,7 +83,7 @@
 - **无法用 iframe 内嵌官方页面**：`chat.deepseek.com` 设置了 `Content-Security-Policy: frame-ancestors 'none'`，因此不能通过 iframe 嵌套加载，应用改为直接导航到该地址。
 - **远程页面不受本地 CSP 约束**：`tauri.conf.json` 中的 `security.csp` 仅作用于本地 `index.html`；加载 `https://chat.deepseek.com` 等远程页面时，其自身 CSP 生效。
 - **外壳 UI 仅注入主窗口**：弹出窗口为纯外部页面，不含悬浮切换按钮与抽屉。
-- **打包分发使用本地 Harness 运行时**：Rust 端在 release 构建中会从 `resource_dir/harness`（或 `resource_dir/resources/harness`）查找 Harness；打包前必须先运行 `scripts/prepare-harness-runtime.ps1` 从本地工作区部署生成该目录，否则安装包内没有可启动的 Harness，也不会包含本地客户端 UI 修改。开发模式（`tauri dev`）仍使用仓库内的 `harness/` 源码树。
+- **打包分发使用发布版 Harness 运行时 + 本地覆盖**：Rust 端在 release 构建中会从 `resource_dir/harness`（或 `resource_dir/resources/harness`）查找 Harness；打包前必须先运行 `scripts/prepare-harness-runtime.ps1` 生成该目录，否则安装包内没有可启动的 Harness。脚本会安装发布版运行时，并覆盖本地修改过的客户端包，因此本地 UI 修改也能进入安装包。开发模式（`tauri dev`）仍使用仓库内的 `harness/` 源码树。
 
 ## 项目结构
 
