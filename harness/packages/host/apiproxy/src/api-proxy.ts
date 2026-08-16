@@ -2320,7 +2320,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
               .some(message => contentHasImage(message.content))
             if (pendingImage || messagesHaveImage(found.agent.session.deriveMessages())) {
               const info = await ctx.llm.resolveModelInfo(resolved.provider, resolved.model)
-              if (info.inputModalities !== undefined && !info.inputModalities.includes('image')) {
+              const routing = ctx.get('imageRouting') as { mode?: 'route' | 'describe' } | undefined
+              const describeHandlesImages = routing?.mode === 'describe'
+              if (info.inputModalities !== undefined && !info.inputModalities.includes('image') && !describeHandlesImages) {
                 return err(request, {
                   code: 'model-unavailable',
                   message: `Model "${resolved.model}" does not accept image input, but this session already contains images; select an image-capable model.`,
