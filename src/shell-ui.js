@@ -320,8 +320,6 @@
       #drawer {
         position: fixed; top: 0; right: 0; height: 100%; width: 320px; z-index: 2147483647;
         background: transparent;
-        backdrop-filter: blur(18px);
-        -webkit-backdrop-filter: blur(18px);
         color: #fff;
         transform: translateX(100%); transition: transform 0.2s ease;
         padding: 20px 16px; display: flex; flex-direction: column; gap: 8px;
