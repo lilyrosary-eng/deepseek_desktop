@@ -158,6 +158,15 @@ fn manifest_priority(path: &Path) -> u32 {
     }
 }
 
+/// Extract a single quoted data-URI export from a generated TS asset file.
+fn extract_ts_data_uri(path: &Path, export: &str) -> Option<String> {
+    let Ok(text) = fs::read_to_string(path) else { return None };
+    let marker = format!("export const {export} = '");
+    let start = text.find(&marker)? + marker.len();
+    let end = text[start..].find('\'')? + start;
+    Some(text[start..end].to_string())
+}
+
 /// Detect a dsh client plugin skin (package.json + dsh.client + lib/client.js).
 fn detect_plugin(manifests: &[PathBuf]) -> Option<Value> {
     for path in manifests {
@@ -195,12 +204,25 @@ fn detect_plugin(manifests: &[PathBuf]) -> Option<Value> {
             }
         }
 
+        let generated = root.join("src").join("client").join("deep-whale-art.generated.ts");
+        let web_assets = if generated.is_file() {
+            json!({
+                "dayScene": extract_ts_data_uri(&generated, "DEEP_WHALE_DAY_SCENE"),
+                "nightScene": extract_ts_data_uri(&generated, "DEEP_WHALE_NIGHT_SCENE"),
+                "dayCompanion": extract_ts_data_uri(&generated, "DEEP_WHALE_DAY_COMPANION"),
+                "nightCompanion": extract_ts_data_uri(&generated, "DEEP_WHALE_NIGHT_COMPANION"),
+            })
+        } else {
+            Value::Null
+        };
+
         return Some(json!({
             "id": id,
             "wiringId": wiring_id,
             "packageName": package_name,
             "root": root.to_string_lossy(),
             "clientEntry": client_entry.to_string_lossy(),
+            "webAssets": web_assets,
         }));
     }
     None
@@ -657,6 +679,21 @@ pub fn install_theme_plugin(app: AppHandle, plugin_path: String) -> Result<Strin
         });
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+#[tauri::command(rename = "read-theme-web-assets")]
+pub fn read_theme_web_assets(plugin_root: String) -> Result<Value, String> {
+    let root = PathBuf::from(plugin_root);
+    let generated = root.join("src").join("client").join("deep-whale-art.generated.ts");
+    if !generated.is_file() {
+        return Ok(Value::Null);
+    }
+    Ok(json!({
+        "dayScene": extract_ts_data_uri(&generated, "DEEP_WHALE_DAY_SCENE"),
+        "nightScene": extract_ts_data_uri(&generated, "DEEP_WHALE_NIGHT_SCENE"),
+        "dayCompanion": extract_ts_data_uri(&generated, "DEEP_WHALE_DAY_COMPANION"),
+        "nightCompanion": extract_ts_data_uri(&generated, "DEEP_WHALE_NIGHT_COMPANION"),
+    }))
 }
 
 /// A small self-test used by `cargo test`.

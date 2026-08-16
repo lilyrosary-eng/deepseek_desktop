@@ -110,6 +110,7 @@ pub fn run() {
             theme::pick_theme_archive,
             theme::append_diagnostic_log,
             theme::install_theme_plugin,
+            theme::read_theme_web_assets,
         ])
         .setup(move |app| {
             let port = find_free_port().unwrap_or(DEFAULT_HARNESS_PORT);
