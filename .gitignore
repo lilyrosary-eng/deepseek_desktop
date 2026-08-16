@@ -32,3 +32,6 @@ dist-ssr
 got-up/
 .superpowers/
 docs/
+
+# Local backups / reverse-engineering material
+/backups/

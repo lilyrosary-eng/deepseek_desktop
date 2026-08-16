@@ -56,7 +56,7 @@ fn strip_verbatim_prefix(path: &Path) -> PathBuf {
 /// 2. Debug builds: source-tree path (`CARGO_MANIFEST_DIR/../harness`)
 /// 3. Release builds: bundled resource directory (`resource_dir/harness` or
 ///    `resource_dir/resources/harness`)
-fn resolve_harness_dir(app: &tauri::AppHandle) -> PathBuf {
+pub(crate) fn resolve_harness_dir(app: &tauri::AppHandle) -> PathBuf {
     if let Ok(dir) = std::env::var("DSH_HARNESS_DIR") {
         return PathBuf::from(dir);
     }
@@ -109,6 +109,7 @@ pub fn run() {
             theme::pick_theme_folder,
             theme::pick_theme_archive,
             theme::append_diagnostic_log,
+            theme::install_theme_plugin,
         ])
         .setup(move |app| {
             let port = find_free_port().unwrap_or(DEFAULT_HARNESS_PORT);

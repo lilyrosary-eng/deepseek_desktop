@@ -158,6 +158,54 @@ fn manifest_priority(path: &Path) -> u32 {
     }
 }
 
+/// Detect a dsh client plugin skin (package.json + dsh.client + lib/client.js).
+fn detect_plugin(manifests: &[PathBuf]) -> Option<Value> {
+    for path in manifests {
+        if path.file_name().and_then(|n| n.to_str()) != Some("package.json") {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(path) else { continue };
+        let Ok(value) = serde_json::from_str::<Value>(&text) else { continue };
+        let Some(dsh) = value.get("dsh").and_then(|v| v.as_object()) else { continue };
+        if dsh.get("client").is_none() {
+            continue;
+        }
+        let root = path.parent()?.to_path_buf();
+        let package_name = value
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let client_entry = root.join("lib").join("client.js");
+        if !client_entry.is_file() {
+            continue;
+        }
+
+        let mut id = None;
+        let mut wiring_id = None;
+        let skin_path = root.join("skin.json");
+        if let Ok(skin_text) = fs::read_to_string(&skin_path) {
+            if let Ok(skin) = serde_json::from_str::<Value>(&skin_text) {
+                id = skin.get("id").and_then(|v| v.as_str()).map(|s| s.to_string());
+                wiring_id = skin
+                    .get("wiring")
+                    .and_then(|v| v.get("id"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+            }
+        }
+
+        return Some(json!({
+            "id": id,
+            "wiringId": wiring_id,
+            "packageName": package_name,
+            "root": root.to_string_lossy(),
+            "clientEntry": client_entry.to_string_lossy(),
+        }));
+    }
+    None
+}
+
 fn css_priority(path: &Path) -> u32 {
     let name = path
         .file_name()
@@ -423,6 +471,9 @@ fn scan_theme_dir(dir: &Path) -> Result<Value, String> {
         read_manifest(manifest, &mut state);
     }
 
+    let plugin = detect_plugin(&state.manifests);
+    let kind = if plugin.is_some() { "plugin" } else { "css" };
+
     let name = state.name.clone().unwrap_or_else(|| {
         dir.file_name()
             .map(|n| n.to_string_lossy().to_string())
@@ -440,10 +491,13 @@ fn scan_theme_dir(dir: &Path) -> Result<Value, String> {
 
     let detected = json!({
         "name": name,
+        "kind": kind,
         "accent": accent,
         "background": background,
         "customCss": custom_css,
         "vars": Value::Object(state.vars.clone()),
+        "plugin": plugin,
+        "sourcePath": dir.to_string_lossy(),
         "detected": {
             "manifests": state.manifests.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
             "cssFiles": state.css_files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
@@ -578,6 +632,31 @@ pub fn append_diagnostic_log(app: AppHandle, line: String) -> Result<(), String>
         .open(path)
         .map_err(|e| e.to_string())?;
     writeln!(file, "{line}").map_err(|e| e.to_string())
+}
+
+#[tauri::command(rename = "install-theme-plugin")]
+pub fn install_theme_plugin(app: AppHandle, plugin_path: String) -> Result<String, String> {
+    let harness_dir = crate::resolve_harness_dir(&app);
+    let bin = crate::harness::harness_bin(&harness_dir).map_err(|e| e.to_string())?;
+    let output = std::process::Command::new("node")
+        .arg(&bin)
+        .arg("plugin")
+        .arg("--profile")
+        .arg("web")
+        .arg("add")
+        .arg(&plugin_path)
+        .current_dir(&harness_dir)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(if stderr.trim().is_empty() {
+            format!("dsh plugin add failed with {}", output.status)
+        } else {
+            stderr.trim().to_string()
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 /// A small self-test used by `cargo test`.

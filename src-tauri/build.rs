@@ -8,6 +8,7 @@ fn main() {
                 "pick-theme-folder",
                 "pick-theme-archive",
                 "append-diagnostic-log",
+                "install-theme-plugin",
             ]),
         ),
     )

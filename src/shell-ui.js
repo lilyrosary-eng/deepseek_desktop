@@ -225,6 +225,16 @@
     return parts.length ? parts.join('、') : '未识别到明显主题内容';
   }
 
+  async function installPluginIfNeeded(imported) {
+    if (!imported || imported.kind !== 'plugin' || !imported.plugin || !imported.plugin.root) {
+      return null;
+    }
+    setSettingsStatus('检测到插件皮肤，正在安装到 Harness…');
+    const result = await invoke('install-theme-plugin', { pluginPath: imported.plugin.root });
+    recordDiagnostic('install-theme-plugin', true, result || 'installed');
+    return result;
+  }
+
   async function importThemeFolder() {
     if (!rawInvoke) {
       recordDiagnostic('pick-theme-folder', false, 'rawInvoke unavailable');
@@ -235,13 +245,16 @@
       const imported = await invoke('pick-theme-folder');
       if (!imported || typeof imported !== 'object') throw new Error('无效的主题文件夹');
       recordDiagnostic('pick-theme-folder', true, imported.name || 'folder picked');
+      await installPluginIfNeeded(imported);
 
       await saveThemeConfig({
         name: imported.name || '导入主题',
+        kind: imported.kind || 'css',
         accent: imported.accent || null,
         vars: imported.vars || {},
         customCss: imported.customCss || '',
         background: imported.background || null,
+        plugin: imported.plugin || null,
       });
       applyThemeStyle();
       renderThemePreview();
@@ -264,13 +277,16 @@
       const imported = await invoke('pick-theme-archive');
       if (!imported || typeof imported !== 'object') throw new Error('无效的主题压缩包');
       recordDiagnostic('pick-theme-archive', true, imported.name || 'archive picked');
+      await installPluginIfNeeded(imported);
 
       await saveThemeConfig({
         name: imported.name || '导入主题',
+        kind: imported.kind || 'css',
         accent: imported.accent || null,
         vars: imported.vars || {},
         customCss: imported.customCss || '',
         background: imported.background || null,
+        plugin: imported.plugin || null,
       });
       applyThemeStyle();
       renderThemePreview();
