@@ -41,21 +41,26 @@ export function apply(ctx, config = {}) {
     agent.ctx.on('agent/request', async ({ agent: scopedAgent }, next) => {
       const proposed = await next()
       const state = states.get(scopedAgent)
+      const found = findChain(chains, proposed.provider, proposed.model)
 
-      // An active failover overrides the request to the current chain slot.
+      // An active failover overrides the request only while the request still
+      // belongs to the same chain. A different chain (for example image-routing
+      // moved the request to a vision model) starts fresh from that chain.
       if (state) {
-        const selection = state.chain.selections[state.index]
-        if (selection) {
-          return {
-            ...proposed,
-            provider: selection.provider,
-            model: selection.model,
+        if (found && found.chain === state.chain) {
+          const selection = state.chain.selections[state.index]
+          if (selection) {
+            return {
+              ...proposed,
+              provider: selection.provider,
+              model: selection.model,
+            }
           }
         }
+        states.delete(scopedAgent)
       }
 
-      // No failover in flight: remember which chain this request belongs to.
-      const found = findChain(chains, proposed.provider, proposed.model)
+      // Remember which chain this request belongs to for the next error.
       if (found) {
         states.set(scopedAgent, { chain: found.chain, index: found.index })
       }
