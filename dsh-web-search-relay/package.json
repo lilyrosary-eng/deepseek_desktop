@@ -1,0 +1,31 @@
+{
+  "name": "dsh-web-search-relay",
+  "version": "0.1.0",
+  "description": "Web-search provider for DeepSeek Harness that routes web_search through a relay's server-side search (DashScope native enable_search) instead of the official DeepSeek API, so DEEPSEEK_API_KEY is never billed by searches.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "README.md",
+    "cordis.patch.yml"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "web-search",
+    "provider",
+    "dashscope",
+    "relay",
+    "cordis"
+  ],
+  "license": "MIT"
+}

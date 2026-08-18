@@ -75,6 +75,16 @@ export class ReactLoopAgent implements Agent {
 
   /** Whether this loop instance has appended its initial/resume request anchor. */
   private requestHeaderLogged = false
+
+  /**
+   * Loop-guard diagnostics. When a goal wrapup is deferred into the next step,
+   * we record the step index so the guard can detect a turn that keeps stepping
+   * (a summary-phase spin, see review_summary_loop.md) instead of ending.
+   */
+  private wrapupInjectedAtStep: number | null = null
+  private loopGuardWarnedThisTurn = false
+  private static readonly LOOP_GUARD_STEP_LIMIT = 8
+
   private readonly runtimeContext: RuntimeContextProjection
 
   constructor(
@@ -242,6 +252,11 @@ export class ReactLoopAgent implements Agent {
     return decision.kind === 'reject' ? decision : { ...decision, assembly }
   }
 
+  /** Records that a goal wrapup context was deferred into the next step. Called by tool-goal so the loop guard can detect a summary phase that never ends. */
+  noteWrapupInjected(): void {
+    if (this.phase.kind === 'running') this.wrapupInjectedAtStep = this.phase.step
+  }
+
   /** Open one turn before claiming its first proposed step. */
   private async turn(): Promise<boolean> {
     if (this.phase.kind !== 'running') {
@@ -251,6 +266,8 @@ export class ReactLoopAgent implements Agent {
     const { signal } = phase.abort
     signal.throwIfAborted()
     const turn = phase.turn + 1
+    this.wrapupInjectedAtStep = null
+    this.loopGuardWarnedThisTurn = false
     try {
       this.session.append('turn/start', { turn })
     } catch (error: unknown) {
@@ -278,6 +295,17 @@ export class ReactLoopAgent implements Agent {
         signal.throwIfAborted()
         this.session.append('step/start', { turn, step })
         phase.step = step
+        if (this.wrapupInjectedAtStep !== null && !this.loopGuardWarnedThisTurn) {
+          const sinceWrapup = phase.step - this.wrapupInjectedAtStep
+          if (sinceWrapup > ReactLoopAgent.LOOP_GUARD_STEP_LIMIT) {
+            this.loopGuardWarnedThisTurn = true
+            console.warn(
+              `[loop-guard] summary-phase spin detected: turn=${turn} stepsSinceWrapup=${sinceWrapup} `
+                + `limit=${ReactLoopAgent.LOOP_GUARD_STEP_LIMIT}. A goal wrapup was injected but the turn keeps `
+                + `stepping, likely because the model keeps issuing tool calls instead of emitting a final summary.`,
+            )
+          }
+        }
         try {
           for (const message of decision.messages) {
             this.session.append('user/message', message, { surfaceOp: 'append' })

@@ -29,6 +29,7 @@
     "allow-uninstall-theme-plugin",
     "allow-uninstall-all-theme-plugins",
     "allow-read-theme-web-assets",
-    "allow-restart-harness"
+    "allow-restart-harness",
+    "allow-probe-summary-loop"
   ]
 }

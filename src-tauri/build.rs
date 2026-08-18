@@ -13,6 +13,7 @@ fn main() {
                 "uninstall-all-theme-plugins",
                 "read-theme-web-assets",
                 "restart-harness",
+                "probe-summary-loop",
             ]),
         ),
     )

@@ -147,7 +147,7 @@
     const cfg = themeConfig || {};
 
     if (cfg.vars && Object.keys(cfg.vars).length) {
-      css += ':root { ';
+      css += 'html, body { ';
       for (const [k, v] of Object.entries(cfg.vars)) {
         css += `${k}: ${v}; `;
       }
@@ -178,7 +178,8 @@
           [class*="frame"],
           [class*="content"],
           [class*="main"],
-          [class*="app"] {
+          [class*="app"],
+          [class*="root"] {
             background: transparent !important;
           }
         `;
@@ -190,31 +191,31 @@
     const accent = cfg.accent || '#4d90fe';
     if (accent) {
       css += `
-        :root {
-          --dsw-alias-brand-primary-new-colorprimary-new-color: ${accent};
-          --dsw-static-deepseek-450: ${accent};
-          --dsw-alias-interactive-bg-active: color-mix(in srgb, ${accent} 18%, transparent);
-          --dsw-alias-interactive-bg-hover: color-mix(in srgb, ${accent} 10%, transparent);
-          --dsw-alias-interactive-bg-hover-solid: color-mix(in srgb, ${accent} 14%, transparent);
+        html, body {
+          --dsw-alias-brand-primary-new-colorprimary-new-color: ${accent} !important;
+          --dsw-static-deepseek-450: ${accent} !important;
+          --dsw-alias-interactive-bg-active: color-mix(in srgb, ${accent} 18%, transparent) !important;
+          --dsw-alias-interactive-bg-hover: color-mix(in srgb, ${accent} 10%, transparent) !important;
+          --dsw-alias-interactive-bg-hover-solid: color-mix(in srgb, ${accent} 14%, transparent) !important;
         }
       `;
     }
 
     if (cfg.background) {
       css += `
-        :root {
-          --dsw-alias-bg-base: transparent;
-          --dsw-alias-bg-layer-1: transparent;
-          --dsw-alias-bg-layer-2: transparent;
-          --dsw-alias-bg-layer-3: transparent;
-          --dsw-alias-bg-module-platform: transparent;
-          --dsw-alias-bg-overlay: transparent;
-          --dsw-alias-bg-multi-select: transparent;
-          --dsw-alias-bg-mask-1: transparent;
-          --dsw-alias-bg-mask-2: transparent;
-          --dsw-alias-bg-mask-3: transparent;
-          --dsw-alias-bg-skeleton: transparent;
-          --dsw-specific-menu: transparent;
+        html, body {
+          --dsw-alias-bg-base: transparent !important;
+          --dsw-alias-bg-layer-1: transparent !important;
+          --dsw-alias-bg-layer-2: transparent !important;
+          --dsw-alias-bg-layer-3: transparent !important;
+          --dsw-alias-bg-module-platform: transparent !important;
+          --dsw-alias-bg-overlay: transparent !important;
+          --dsw-alias-bg-multi-select: transparent !important;
+          --dsw-alias-bg-mask-1: transparent !important;
+          --dsw-alias-bg-mask-2: transparent !important;
+          --dsw-alias-bg-mask-3: transparent !important;
+          --dsw-alias-bg-skeleton: transparent !important;
+          --dsw-specific-menu: transparent !important;
         }
       `;
     }
@@ -293,7 +294,6 @@
     const sidebar = document.querySelector('nav, aside, [role="complementary"], [role="navigation"], [class*="sidebar"], [class*="sideBar"], [class*="conversation"], [class*="chat-list"], [class*="chatList"], [class*="history"]');
     const header = document.querySelector('header, [class*="header"], [class*="navbar"], [class*="titlebar"], [class*="top-bar"], [class*="topBar"]');
     const composer = document.querySelector('textarea, [contenteditable="true"], [class*="composer"], [class*="chat-input"], [class*="chatInput"], [class*="input-area"], [class*="inputArea"]');
-    recordDiagnostic('web-dom-probe', true, `sidebar=${!!sidebar} header=${!!header} composer=${!!composer}`);
 
     const companion = addImage(
       pick('dayCompanion', 'nightCompanion'),
@@ -644,6 +644,15 @@
         margin: 0 0 8px;
         color: rgba(255, 255, 255, 0.82);
       }
+      .probe-loop-badge {
+        font-size: 11px;
+        padding: 1px 8px;
+        border-radius: 10px;
+        line-height: 1.6;
+      }
+      .probe-loop-badge.ok { background: rgba(80, 200, 120, 0.18); color: #7ee2a0; }
+      .probe-loop-badge.warn { background: rgba(240, 170, 60, 0.18); color: #f3c269; }
+      .probe-loop-badge.err { background: rgba(240, 90, 90, 0.18); color: #f08a8a; }
       .hidden { display: none !important; }
     </style>
     <button id="btn" title="切换模式" aria-label="切换模式">${ICON_SWITCH}</button>
@@ -695,6 +704,10 @@
               <button id="probe-btn" class="btn-secondary">${ICON_SWITCH}<span>运行 Tauri 探测</span></button>
               <button id="copy-diagnostics-btn" class="btn-secondary">复制诊断</button>
             </div>
+            <div class="row" style="margin-top:8px">
+              <button id="probe-loop-btn" class="btn-secondary">运行总结循环探针</button>
+              <span id="probe-loop-badge" class="probe-loop-badge"></span>
+            </div>
           </div>
         </div>
       </div>
@@ -717,6 +730,8 @@
   const diagnosticsText = shadow.getElementById('diagnostics-text');
   const probeBtn = shadow.getElementById('probe-btn');
   const copyDiagnosticsBtn = shadow.getElementById('copy-diagnostics-btn');
+  const probeLoopBtn = shadow.getElementById('probe-loop-btn');
+  const probeLoopBadge = shadow.getElementById('probe-loop-badge');
 
   const statusDot = shadow.querySelector('[data-mode="harness"] .dot');
   const statusText = shadow.querySelector('[data-mode="harness"] .status-text');
@@ -797,30 +812,191 @@
     lines.push(`time=${new Date().toISOString()}`);
     lines.push(`__TAURI__=${!!TAURI}`);
     lines.push(`rawInvoke=${!!rawInvoke}`);
+    lines.push(`mode=${currentMode}`);
+    lines.push(`href=${location.href}`);
     if (diagnosticsText) diagnosticsText.textContent = '正在探测…';
+
     if (rawInvoke) {
       try {
         const text = await invoke('load-theme-config');
         lines.push(`load-theme-config=OK ${text === null ? 'null' : 'config'}`);
-        recordDiagnostic('probe-load-theme-config', true, text === null ? 'null' : 'config');
+        if (text) {
+          try {
+            const parsed = JSON.parse(text);
+            const bg = parsed && parsed.background;
+            lines.push(`theme.background=${bg ? `${bg.slice(0, 30)}… len=${bg.length}` : 'null'}`);
+            lines.push(`theme.name=${(parsed && parsed.name) || ''}`);
+            lines.push(`theme.kind=${(parsed && parsed.kind) || ''}`);
+          } catch (e) {
+            lines.push(`theme.parse=FAIL ${e && e.message ? e.message : String(e)}`);
+          }
+        }
       } catch (e) {
         const detail = e && e.message ? e.message : String(e);
         lines.push(`load-theme-config=FAIL ${detail}`);
-        recordDiagnostic('probe-load-theme-config', false, detail);
       }
+    }
+
+    const style = document.getElementById('dsh-theme-style');
+    lines.push(`styleExists=${!!style}`);
+    lines.push(`styleLen=${style ? style.textContent.length : 0}`);
+    lines.push(`styleHasBgImage=${style ? style.textContent.includes('background-image') : false}`);
+    lines.push(`styleHasTransparentFrameRule=${style ? style.textContent.includes('background: transparent !important') : false}`);
+
+    const bodyStyle = getComputedStyle(document.body);
+    const rootStyle = getComputedStyle(document.documentElement);
+    lines.push(`htmlBgImage=${rootStyle.backgroundImage.slice(0, 80)}`);
+    lines.push(`htmlBgColor=${rootStyle.backgroundColor}`);
+    lines.push(`bodyBgImage=${bodyStyle.backgroundImage.slice(0, 80)}`);
+    lines.push(`bodyBgColor=${bodyStyle.backgroundColor}`);
+    lines.push(`bodyInlineBgBase=${document.body.style.getPropertyValue('--dsw-alias-bg-base')}`);
+    lines.push(`bodyComputedBgBase=${bodyStyle.getPropertyValue('--dsw-alias-bg-base')}`);
+    lines.push(`rootComputedBgBase=${rootStyle.getPropertyValue('--dsw-alias-bg-base')}`);
+    lines.push(`dark=${document.body.hasAttribute('data-ds-dark-theme')}`);
+
+    const selectors = [
+      'body > div:first-of-type',
+      '#root',
+      '#app',
+      '.main-layout',
+      '[class*="layout"]',
+      '[class*="background"]',
+      '[class*="frame"]',
+      '[class*="content"]',
+      '[class*="main"]',
+      '[class*="app"]',
+      '[class*="root"]',
+    ];
+    lines.push(`selectors=${selectors.map(s => `${s}:${document.querySelectorAll(s).length}`).join(', ')}`);
+
+    const covers = [...document.querySelectorAll('body *')]
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        const s = getComputedStyle(el);
+        return {
+          tag: el.tagName,
+          cls: typeof el.className === 'string' ? el.className.slice(0, 80) : '',
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+          bg: s.backgroundColor,
+          img: s.backgroundImage === 'none' ? '' : s.backgroundImage.slice(0, 60),
+        };
+      })
+      .filter((x) => {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const areaRatio = (x.w * x.h) / (vw * vh);
+        const tallColumn = x.w >= vw * 0.3 && x.h >= vh * 0.7;
+        return x.bg !== 'rgba(0, 0, 0, 0)' && (areaRatio >= 0.5 || tallColumn);
+      })
+      .slice(0, 15);
+    lines.push(`coveringElements=${JSON.stringify(covers)}`);
+
+    const bgMatch = style ? style.textContent.match(/url\("(data:image\/[^"]+)"\)/) : null;
+    const bgUrl = bgMatch ? bgMatch[1] : null;
+    if (bgUrl) {
       try {
-        await invoke('append-diagnostic-log', { line: 'probe from shell-ui' });
+        const imageResult = await new Promise((resolve) => {
+          const img = new Image();
+          let done = false;
+          const finish = (value) => {
+            if (!done) { done = true; resolve(value); }
+          };
+          img.onload = () => finish(`ok ${img.naturalWidth}x${img.naturalHeight}`);
+          img.onerror = () => finish('FAILED');
+          img.src = bgUrl;
+          setTimeout(() => finish('timeout'), 3000);
+        });
+        lines.push(`imageLoad=${imageResult}`);
+      } catch (e) {
+        lines.push(`imageLoad=EXC ${e && e.message ? e.message : String(e)}`);
+      }
+    } else {
+      lines.push('imageLoad=no-data-url');
+    }
+
+    if (rawInvoke) {
+      try {
+        await invoke('append-diagnostic-log', { line: 'probe from shell-ui\n' + lines.join('\n') });
         lines.push('append-diagnostic-log=OK');
-        recordDiagnostic('probe-append-diagnostic-log', true, 'ok');
       } catch (e) {
         const detail = e && e.message ? e.message : String(e);
         lines.push(`append-diagnostic-log=FAIL ${detail}`);
-        recordDiagnostic('probe-append-diagnostic-log', false, detail);
       }
     }
+
     const text = lines.join('\n');
     if (diagnosticsText) diagnosticsText.textContent = text;
     return text;
+  }
+
+  async function runSummaryLoopProbe() {
+    if (!probeLoopBadge) return;
+    probeLoopBadge.className = 'probe-loop-badge';
+    probeLoopBadge.textContent = '探测中…';
+    if (!rawInvoke) {
+      probeLoopBadge.className = 'probe-loop-badge err';
+      probeLoopBadge.textContent = 'Tauri 不可用';
+      if (diagnosticsText) diagnosticsText.textContent = 'Tauri 不可用，无法运行总结循环探针';
+      return;
+    }
+    try {
+      const result = await invoke('probe-summary-loop');
+      let parsed;
+      try { parsed = typeof result === 'string' ? JSON.parse(result) : result; } catch (e) { parsed = null; }
+      if (!parsed) {
+        probeLoopBadge.className = 'probe-loop-badge err';
+        probeLoopBadge.textContent = '解析失败';
+        if (diagnosticsText) diagnosticsText.textContent = String(result);
+        return;
+      }
+      if (parsed.error) {
+        probeLoopBadge.className = 'probe-loop-badge err';
+        probeLoopBadge.textContent = '探针错误';
+        if (diagnosticsText) diagnosticsText.textContent = '探针错误: ' + parsed.error;
+        return;
+      }
+      const detected = !!parsed.detected;
+      probeLoopBadge.className = 'probe-loop-badge ' + (detected ? 'warn' : 'ok');
+      probeLoopBadge.textContent = detected ? '检测到循环' : '未检测到';
+      const lines = [];
+      lines.push(`time=${new Date().toISOString()}`);
+      lines.push(`detected=${detected}`);
+      lines.push(`harnessLogExists=${!!parsed.harnessLogExists}`);
+      lines.push(`loopGuardCount=${parsed.loopGuardCount}`);
+      lines.push(`scannedBytes=${parsed.scannedBytes}`);
+      if (parsed.lastLoopGuard) lines.push(`lastLoopGuard=${parsed.lastLoopGuard}`);
+      const s = parsed.session;
+      if (s) {
+        lines.push('');
+        lines.push('--- 主动态势（扫描全部 session）---');
+        lines.push(`dshHome=${s.dshHome || '(unknown)'}`);
+        lines.push(`sessionDir=${s.sessionDir || '(unknown)'}`);
+        lines.push(`sessionFound=${!!s.sessionFound}`);
+        if (s.sessionFound) {
+          lines.push(`scannedFiles=${s.scannedFiles ?? 0}`);
+          lines.push(`analyzedFiles=${s.analyzedFiles ?? 0}`);
+          if (s.errorFiles) lines.push(`errorFiles=${s.errorFiles}`);
+          const susp = Array.isArray(s.suspendedSessions) ? s.suspendedSessions : [];
+          lines.push(`suspendedCount=${susp.length}`);
+          susp.forEach((item, idx) => {
+            lines.push(`[悬挂 ${idx + 1}] ${item.sessionFile || '(unknown)'}`);
+            lines.push(`  currentTurn=${item.currentTurn ?? '(unknown)'}`);
+            lines.push(`  stepsInTurn=${item.stepsInTurn ?? 0}`);
+            lines.push(`  toolCallsInTurn=${item.toolCallsInTurn ?? 0}`);
+          });
+        }
+      }
+      lines.push('');
+      lines.push(parsed.suggestion || '');
+      if (diagnosticsText) diagnosticsText.textContent = lines.join('\n');
+      setSettingsStatus(detected ? '检测到总结阶段循环' : '未发现总结阶段循环');
+    } catch (e) {
+      const detail = e && e.message ? e.message : String(e);
+      probeLoopBadge.className = 'probe-loop-badge err';
+      probeLoopBadge.textContent = '调用失败';
+      if (diagnosticsText) diagnosticsText.textContent = 'probe-summary-loop 调用失败: ' + detail;
+    }
   }
 
   btn.addEventListener('click', openDrawer);
@@ -847,6 +1023,9 @@
   probeBtn.addEventListener('click', async () => {
     await runTauriProbe();
     setSettingsStatus('探测完成，请查看诊断');
+  });
+  probeLoopBtn.addEventListener('click', async () => {
+    await runSummaryLoopProbe();
   });
   copyDiagnosticsBtn.addEventListener('click', async () => {
     try {

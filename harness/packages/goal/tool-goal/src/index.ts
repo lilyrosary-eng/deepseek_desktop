@@ -322,6 +322,19 @@ export function apply(ctx: Context, config: Config): void {
             summary: boundContextSummary(`${args.action as string}: ${goal.objective}`),
           },
         }))
+        // Notify the agent loop guard that a summary-phase wrapup was injected so
+        // it can detect a turn that never ends (summary-phase spin).
+        const agentUntyped = execution.agent as unknown as { noteWrapupInjected?: () => void }
+        if (typeof agentUntyped.noteWrapupInjected === 'function') agentUntyped.noteWrapupInjected()
+        // Hard-stop the physical turn after the wrapup is injected. Without this,
+        // ending the turn relies entirely on the model choosing not to issue
+        // another tool call; if it does (most often re-calling goal/complete or
+        // any other tool), the turn spins forever re-injecting the wrapup. Marking
+        // this tool execution as concluding the turn converts the soft "please
+        // summarize" nudge into a guaranteed end-of-turn (summary-phase spin fix,
+        // see review_summary_loop.md). The model still emits its final summary
+        // text after the tool result before the turn closes.
+        exec.concludeTurn()
       }
       return Promise.resolve(goalValue(goal))
     },

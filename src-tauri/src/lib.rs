@@ -114,6 +114,7 @@ pub fn run() {
             theme::uninstall_all_theme_plugins,
             theme::read_theme_web_assets,
             theme::restart_harness_cmd,
+            theme::probe_summary_loop,
         ])
         .setup(move |app| {
             let port = find_free_port().unwrap_or(DEFAULT_HARNESS_PORT);

@@ -690,6 +690,278 @@ pub fn append_diagnostic_log(app: AppHandle, line: String) -> Result<(), String>
     writeln!(file, "{line}").map_err(|e| e.to_string())
 }
 
+#[tauri::command(rename = "probe-summary-loop")]
+pub fn probe_summary_loop(app: AppHandle) -> String {
+    match probe_summary_loop_impl(&app) {
+        Ok(json) => json,
+        Err(e) => format!("{{\"error\":\"{}\"}}", e.replace('"', "'")),
+    }
+}
+
+/// Active stance threshold: a turn with at least this many steps but no
+/// `turn/end` event is treated as a suspended ("hanging") turn — the signature
+/// of a summary-phase spin in its pre-alarm state, detectable without spending
+/// API calls to reproduce it.
+const SESSION_TURN_HANG_STEP_LIMIT: usize = 6;
+
+/// Diagnostic probe. Combines two complementary detectors for the
+/// summary-phase spin bug (see review_summary_loop.md):
+///
+/// 1. Passive: scan `harness.log` for the `[loop-guard]` marker the agent loop
+///    emits after wrapup was injected and the turn kept stepping past the
+///    guard limit. This only appears once the loop has already run long enough.
+/// 2. Active stance: scan **every** `session.jsonl(.zstd)` under
+///    `<sessions_root>/<projectKey>/<sessionId>/` and check whether its current
+///    turn is *suspended* — i.e. a `turn/start` with many `step/start`/`tool/call`
+///    events but no matching `turn/end`. Because the wrapup injection never
+///    writes an event, a suspended turn is exactly the fragile state that spins;
+///    scanning all sessions (not just the most recent) catches a stuck turn even
+///    when the most recently touched file happens to be an empty/idle session.
+fn probe_summary_loop_impl(app: &AppHandle) -> Result<String, String> {
+    let log_dir = app_log_dir(app)?;
+    let harness_log = log_dir.join("harness.log");
+
+    // --- Passive detector: [loop-guard] marker in harness.log ---
+    let mut loop_guard_count = 0usize;
+    let mut last_loop_guard: String = String::new();
+    if harness_log.exists() {
+        let data = fs::read(&harness_log).map_err(|e| e.to_string())?;
+        let scan_len = data.len().min(200 * 1024);
+        let tail = if scan_len == data.len() {
+            String::from_utf8_lossy(&data).to_string()
+        } else {
+            let start = data.len() - scan_len;
+            let text = String::from_utf8_lossy(&data[start..]);
+            match text.find('\n') {
+                Some(idx) => text[idx + 1..].to_string(),
+                None => text.to_string(),
+            }
+        };
+        for line in tail.lines() {
+            if line.contains("[loop-guard]") {
+                loop_guard_count += 1;
+                last_loop_guard = line.to_string();
+            }
+        }
+    }
+    let passive_detected = !last_loop_guard.is_empty();
+
+    // --- Active stance detector: suspended turn across ALL sessions ---
+    let dsh_home = resolve_dsh_home(app);
+    let sessions_root = dsh_home.join("sessions");
+    let session_files = collect_all_sessions(&sessions_root);
+
+    let mut suspended_sessions: Vec<Value> = Vec::new();
+    let mut analyzed_count = 0usize;
+    let mut error_count = 0usize;
+
+    if sessions_root.exists() {
+        for session_file in &session_files {
+            match analyze_session_turn(session_file) {
+                Ok(result) => {
+                    analyzed_count += 1;
+                    if result.turn_suspended {
+                        suspended_sessions.push(json!({
+                            "sessionFile": session_file.to_string_lossy(),
+                            "currentTurn": result.current_turn,
+                            "stepsInTurn": result.steps_in_turn,
+                            "toolCallsInTurn": result.tool_calls_in_turn,
+                        }));
+                    }
+                }
+                Err(_) => {
+                    error_count += 1;
+                }
+            }
+        }
+    }
+
+    let turn_suspended = !suspended_sessions.is_empty();
+    let session_found = !session_files.is_empty();
+    let detected = passive_detected || turn_suspended;
+
+    let session_probe = json!({
+        "available": sessions_root.exists(),
+        "dshHome": dsh_home.to_string_lossy(),
+        "sessionDir": sessions_root.to_string_lossy(),
+        "sessionFound": session_found,
+        "scannedFiles": session_files.len(),
+        "analyzedFiles": analyzed_count,
+        "errorFiles": error_count,
+        "suspendedSessions": suspended_sessions,
+    });
+
+    let suggestion = if detected {
+        if turn_suspended && !passive_detected {
+            format!("主动态势检测：在 {scanned} 个会话中发现 {n} 个 turn 处于悬挂态（有 turn/start 但无 turn/end，且步数已超过 {lim} 阈值）。这正是总结阶段循环的临界态——目标可能已注入 wrapup 但模型持续发起工具调用，turn 未结束。可据此在不烧钱的情况下确认机制脆弱性。根治方案见 review_summary_loop.md：在 wrapup 后硬性 concludeTurn。",
+                scanned = session_files.len(),
+                n = suspended_sessions.len(),
+                lim = SESSION_TURN_HANG_STEP_LIMIT,
+            )
+        } else if passive_detected && !turn_suspended {
+            "被动检测：harness.log 已出现 [loop-guard] 标记，确认发生过总结阶段循环（summary-phase spin）。若已应用 concludeTurn 根治补丁仍出现，说明循环非源于 wrapup 后模型继续调工具，需排查其他触发路径（如非 goal 工具在总结阶段被反复误调、或 human steering 持续注入）。"
+                .to_string()
+        } else {
+            "双重检测均命中：存在悬挂态 turn 且 harness.log 已有 [loop-guard] 历史记录，确认存在总结阶段循环（summary-phase spin）。请按 review_summary_loop.md 在 wrapup 后硬性 concludeTurn 根治。"
+                .to_string()
+        }
+        .to_string()
+    } else if !session_found {
+        format!("未检出异常，且主动态势检测未找到任何会话文件（探测路径 {}/<projectKey>/<sessionId>/session.jsonl.zstd）。若当前没有任何历史对话，属正常现象；若有对话仍显示未找到，请检查 DSH_HOME 或会话持久化配置。", sessions_root.to_string_lossy())
+    } else {
+        format!("两种检测均未发现问题：harness.log 无 [loop-guard] 标记，且已扫描全部 {scanned} 个会话，所有 turn 均已正常关闭（有 turn/end）或步数未达悬挂阈值（{lim}）。若仍怀疑输出不结束，重现问题后再次点击探针即可（运行时才会出现悬挂态/标记）。",
+            scanned = session_files.len(),
+            lim = SESSION_TURN_HANG_STEP_LIMIT,
+        )
+    };
+
+    Ok(json!({
+        "detected": detected,
+        "harnessLogExists": harness_log.exists(),
+        "scannedBytes": if harness_log.exists() { fs::metadata(&harness_log).map(|m| m.len()).unwrap_or(0) } else { 0 },
+        "loopGuardCount": loop_guard_count,
+        "lastLoopGuard": last_loop_guard,
+        "session": session_probe,
+        "suggestion": suggestion,
+    })
+    .to_string())
+}
+
+/// Resolve the harness home (`.dsh`). Honours `DSH_HOME`, otherwise falls back
+/// to `<home_dir>/.dsh`, matching the harness default (`defaultDshHome`).
+fn resolve_dsh_home(app: &AppHandle) -> PathBuf {
+    if let Ok(env) = std::env::var("DSH_HOME") {
+        let p = PathBuf::from(env);
+        if !p.as_os_str().is_empty() {
+            return p;
+        }
+    }
+    app.path()
+        .home_dir()
+        .map(|h| h.join(".dsh"))
+        .unwrap_or_else(|_| PathBuf::from(".dsh"))
+}
+
+/// Walk `<sessions_root>/<projectKey>/<sessionId>/` and return **every** session
+/// file (`session.jsonl` or `session.jsonl.zstd`), so the probe can inspect all
+/// of them rather than only the most recently modified one.
+fn collect_all_sessions(sessions_root: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    let mut stack = vec![sessions_root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if meta.is_dir() {
+                stack.push(path);
+            } else {
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if name == "session.jsonl.zstd" || name == "session.jsonl" {
+                    found.push(path);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Decompress a session file. `.zstd` files are decoded with the zstd crate;
+/// plain `.jsonl` is read as-is.
+fn read_session_text(session_file: &Path) -> Result<String, String> {
+    let bytes = fs::read(session_file).map_err(|e| e.to_string())?;
+    let name = session_file
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    if name.ends_with(".zstd") {
+        zstd::decode_all(&bytes[..]).map_err(|e| e.to_string()).and_then(|out| {
+            String::from_utf8(out).map_err(|e| format!("session not utf8: {}", e))
+        })
+    } else {
+        String::from_utf8(bytes).map_err(|e| format!("session not utf8: {}", e))
+    }
+}
+
+struct SessionTurnResult {
+    current_turn: Option<u64>,
+    steps_in_turn: usize,
+    tool_calls_in_turn: usize,
+    turn_closed: bool,
+    turn_suspended: bool,
+}
+
+/// Parse a `session.jsonl` (one JSON event per line) and inspect the most
+/// recent turn. A turn is "suspended" when its latest `turn/start` has at least
+/// `SESSION_TURN_HANG_STEP_LIMIT` `step/start` events but no subsequent
+/// `turn/end` — the pre-alarm signature of a summary-phase spin.
+fn analyze_session_turn(session_file: &Path) -> Result<SessionTurnResult, String> {
+    let text = read_session_text(session_file)?;
+    let mut current_turn: Option<u64> = None;
+    let mut steps_in_turn: usize = 0;
+    let mut tool_calls_in_turn: usize = 0;
+    let mut turn_closed = true;
+    let mut turn_suspended = false;
+
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let type_str = value
+            .get("type")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        match type_str {
+            "turn/start" => {
+                current_turn = value
+                    .get("turn")
+                    .and_then(|v| v.as_u64())
+                    .or(current_turn);
+                // Begin counting a fresh (open) turn.
+                steps_in_turn = 0;
+                tool_calls_in_turn = 0;
+                turn_closed = false;
+            }
+            "step/start" => {
+                if !turn_closed {
+                    steps_in_turn += 1;
+                }
+            }
+            "tool/call" => {
+                if !turn_closed {
+                    tool_calls_in_turn += 1;
+                }
+            }
+            "turn/end" => {
+                turn_closed = true;
+                steps_in_turn = 0;
+                tool_calls_in_turn = 0;
+            }
+            _ => {}
+        }
+    }
+
+    if !turn_closed && steps_in_turn >= SESSION_TURN_HANG_STEP_LIMIT {
+        turn_suspended = true;
+    }
+
+    Ok(SessionTurnResult {
+        current_turn,
+        steps_in_turn,
+        tool_calls_in_turn,
+        turn_closed,
+        turn_suspended,
+    })
+}
+
 /// Build a PATH that includes common pnpm shim locations. The GUI process may
 /// be launched without the user shell's PATH, and `dsh plugin` shells out to
 /// `pnpm`; without this the remove/add would fail with "pnpm not recognized".
