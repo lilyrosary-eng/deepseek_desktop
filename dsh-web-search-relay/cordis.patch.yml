@@ -6,9 +6,9 @@
 # `web-search-deepseek` so no search ever bills DEEPSEEK_API_KEY.
 #
 # Backends are tried in order and skipped when their key is absent:
-#   1. zhipu    — 智谱 glm-4.7-flash + web_search 工具（免费联网搜索；高峰可能 429，自动落百炼）
-#   2. dashscope — 百炼 qwen-plus enable_search（已验证可用，兜底）
-#   3. tavily   — 免费 1000 次/月（注册需信用卡；返回结构化来源，可选）
+#   1. zhipu    — 智谱 glm-4.7-flash + web_search 工具（免费联网搜索；高峰可能 429，自动落下一级）
+#   2. tavily   — 免费 1000 次/月（注册需信用卡；返回结构化来源）
+#   3. dashscope — 百炼 qwen-plus enable_search（欠费，放末尾兜底）
 - insert:
     - id: web-search-relay
       name: dsh-web-search-relay
@@ -16,6 +16,6 @@
         backends:
           - type: zhipu
             model: glm-4.7-flash
+          - type: tavily
           - type: dashscope
             model: qwen-plus
-          - type: tavily

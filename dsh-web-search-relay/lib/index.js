@@ -59,7 +59,7 @@ const BACKENDS = {
 function resolveBackends(config) {
   const list = Array.isArray(config.backends) && config.backends.length > 0
     ? config.backends
-    : [{ type: 'zhipu' }, { type: 'dashscope' }]
+    : [{ type: 'zhipu' }, { type: 'tavily' }, { type: 'dashscope' }]
   return list.map((entry) => {
     const base = BACKENDS[entry.type]
     if (base === undefined) {

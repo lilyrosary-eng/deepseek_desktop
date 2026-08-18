@@ -7,15 +7,15 @@ DeepSeek Harness 插件：把 `web_search` 联网搜索改走免费/中继的服
 DSH 自带的 `web-search-deepseek` 搜索通道硬编码走
 `https://api.deepseek.com/anthropic/v1/messages`（Anthropic 兼容端点），每次都扣
 `DEEPSEEK_API_KEY`（DeepSeek 官方账户）的钱——**与聊天用哪个模型无关**。本插件把搜索
-改走免费/中继通道：智谱免费搜索 → 百炼 → Tavily，官方 DeepSeek 余额一分不花。
+改走免费/中继通道：智谱免费搜索 → Tavily → 百炼（末尾兜底），官方 DeepSeek 余额一分不花。
 
 ## 搜索后端（按序尝试，缺 key 的自动跳过）
 
 | 后端 | 通道 | 费用 | 返回 | 需要注册 |
 |---|---|---|---|---|
-| `zhipu`（默认第一优先） | 智谱 `glm-4.7-flash` + `web_search` 工具 | **免费**（新用户额度；高峰可能 429，自动落百炼） | 检索后回答(content) | [open.bigmodel.cn](https://open.bigmodel.cn/) |
-| `dashscope`（兜底） | 百炼原生 `enable_search`（qwen-plus） | 百炼按量，约几分钱/次 | 检索后回答(content) | 已有 key |
-| `tavily`（可选，有真实来源链接） | Tavily 搜索 API | 免费 1000 次/月（注册需信用卡） | 结构化 url/title/snippet | [tavily.com](https://tavily.com/) |
+| `zhipu`（默认第一优先） | 智谱 `glm-4.7-flash` + `web_search` 工具 | **免费**（新用户额度；高峰可能 429，自动落下一级） | 检索后回答(content) | [open.bigmodel.cn](https://open.bigmodel.cn/) |
+| `tavily` | Tavily 搜索 API | 免费 1000 次/月（注册需信用卡） | 结构化 url/title/snippet | [tavily.com](https://tavily.com/) |
+| `dashscope`（末尾兜底） | 百炼原生 `enable_search`（qwen-plus） | 百炼按量（注意欠费风险） | 检索后回答(content) | 已有 key |
 
 ## 安装
 

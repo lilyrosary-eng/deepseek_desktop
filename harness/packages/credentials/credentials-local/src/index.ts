@@ -38,7 +38,11 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { watch as chokidarWatch } from 'chokidar'
+import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, stat } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
+import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto'
+import { hostname, userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { Document, parseDocument, type YAMLError } from 'yaml'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
@@ -124,6 +128,141 @@ async function assertOwnerOnly(filename: string): Promise<void> {
 /** Whether a filesystem error means absence; every non-ENOENT failure must surface. */
 function isENOENT(error: unknown): boolean {
   return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT'
+}
+
+/**
+ * Transparent at-rest encryption for the credentials document.
+ *
+ * The file used to store provider API keys in cleartext. To keep the same
+ * call sites unaware of cryptography we encrypt the *whole* document (key
+ * names included) with AES-256-GCM, so the on-disk file is an opaque blob and
+ * never reveals which providers are configured. Decryption happens on read and
+ * encryption on write; the in-memory snapshot (`this.text`) stays cleartext so
+ * the comment-preserving line edits keep working unchanged.
+ *
+ * Key derivation is bound to the machine *and* the user (not stored anywhere,
+ * never travels with the file): a copy of `.credentials.yaml` moved to another
+ * account or another machine cannot be decrypted because the scrypt passphrase
+ * differs. The random per-write salt and IV mean two writes of the same
+ * document produce different ciphertext, defeating known-plaintext linkage.
+ */
+
+/** AES-GCM with a 32-byte key and a 12-byte IV; the auth tag is 16 bytes. */
+const CIPHER_ALGO = 'aes-256-gcm'
+const KEY_BYTES = 32
+const SALT_BYTES = 16
+const IV_BYTES = 12
+const TAG_BYTES = 16
+/** Wrapper document version that signals "this file is encrypted". */
+const ENC_VERSION = 1
+
+/**
+ * A stable, machine-and-user-bound passphrase for key derivation. It is built
+ * from the OS user identity plus a machine-wide unique id (Windows
+ * `MachineGuid`, elsewhere `/etc/machine-id`); falling back to the hostname
+ * only when even that cannot be read. The value is *not* secret in the
+ * cryptographic sense — it lives in the registry / a world-readable file — but
+ * binding the key to it means the encrypted document is useless off this
+ * account/machine, which is the property we want without prompting for a
+ * password (the "no friction" requirement).
+ */
+function machineBoundPassphrase(): string {
+  const username = process.env.USERNAME ?? process.env.USER ?? (() => {
+    try { return userInfo().username } catch { return 'unknown' }
+  })()
+  let machine = ''
+  if (process.platform === 'win32') {
+    try {
+      const out = execFileSync(
+        'reg',
+        ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'],
+        { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] },
+      ).toString()
+      const matched = out.match(/MachineGuid\s+REG_SZ\s+([0-9a-fA-F-]{36})/)
+      if (matched) machine = matched[1] ?? ''
+    } catch {
+      /* fall through to hostname below */
+    }
+  } else {
+    try {
+      machine = readFileSync('/etc/machine-id', 'utf8').trim()
+    } catch {
+      /* fall through to hostname below */
+    }
+  }
+  if (!machine) machine = hostname()
+  return `${username}@${hostname()}#${machine}`
+}
+
+/** Derive the per-document AES key from the machine-bound passphrase and a random salt. */
+function deriveKey(salt: Buffer): Buffer {
+  return scryptSync(machineBoundPassphrase(), salt, KEY_BYTES)
+}
+
+/**
+ * Encrypt cleartext document text into the wrapper YAML
+ * (`version: 1` + `cipher: <base64>`). The blob layout is
+ * `salt(16) | iv(12) | tag(16) | ciphertext`.
+ * @param plaintext - the cleartext document produced by {@link renderDocument}.
+ * @returns the wrapper YAML to persist.
+ */
+function encryptDocument(plaintext: string): string {
+  const salt = randomBytes(SALT_BYTES)
+  const iv = randomBytes(IV_BYTES)
+  const key = deriveKey(salt)
+  const cipher = createCipheriv(CIPHER_ALGO, key, iv)
+  const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
+  const tag = cipher.getAuthTag()
+  const blob = Buffer.concat([salt, iv, tag, ciphertext]).toString('base64')
+  return `version: ${String(ENC_VERSION)}\ncipher: ${blob}\n`
+}
+
+/**
+ * Decrypt a wrapper YAML produced by {@link encryptDocument} back to cleartext.
+ * @param text - the wrapper YAML read from disk.
+ * @returns the cleartext document text.
+ * @throws when the wrapper is malformed or the auth tag fails (tamper / wrong machine).
+ */
+function decryptDocument(text: string): string {
+  const root = parseDocument(text).toJS() as { cipher?: unknown; version?: unknown }
+  if (root.version !== ENC_VERSION || typeof root.cipher !== 'string') {
+    throw new Error('credentials-local: malformed encrypted document')
+  }
+  const blob = Buffer.from(root.cipher, 'base64')
+  if (blob.length < SALT_BYTES + IV_BYTES + TAG_BYTES) {
+    throw new Error('credentials-local: truncated cipher blob')
+  }
+  const salt = blob.subarray(0, SALT_BYTES)
+  const iv = blob.subarray(SALT_BYTES, SALT_BYTES + IV_BYTES)
+  const tag = blob.subarray(SALT_BYTES + IV_BYTES, SALT_BYTES + IV_BYTES + TAG_BYTES)
+  const ciphertext = blob.subarray(SALT_BYTES + IV_BYTES + TAG_BYTES)
+  const key = deriveKey(salt)
+  const decipher = createDecipheriv(CIPHER_ALGO, key, iv)
+  decipher.setAuthTag(tag)
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8')
+}
+
+/**
+ * Adapt on-disk text for parsing: decrypt it when it is an encrypted wrapper,
+ * otherwise return it unchanged so pre-existing cleartext files keep working.
+ * @param text - raw file text.
+ * @returns cleartext document text.
+ */
+function deserializeFileText(text: string): string {
+  let root: unknown
+  try {
+    root = parseDocument(text).toJS()
+  } catch {
+    return text
+  }
+  if (
+    root !== null && typeof root === 'object' && !Array.isArray(root)
+    && (root as { version?: unknown }).version === ENC_VERSION
+    && typeof (root as { cipher?: unknown }).cipher === 'string'
+  ) {
+    return decryptDocument(text)
+  }
+  return text
 }
 
 /**
@@ -390,8 +529,11 @@ export class LocalCredentialProvider extends CredentialProvider {
         const existing = this.values.get(ref)
         if (value === undefined && existing === undefined) return
         const nextText = renderDocument(this.text, ref, value)
+        // Encrypt at rest; `this.text` keeps the cleartext snapshot so the next
+        // edit still renders from the unchanged, comment-preserving source.
+        const persisted = encryptDocument(nextText)
         // 0600: a document holding secrets is never world-readable.
-        await writeFileAtomic(this.spec.filename, nextText, { mode: 0o600, dirMode: 0o700 })
+        await writeFileAtomic(this.spec.filename, persisted, { mode: 0o600, dirMode: 0o700 })
         this.text = nextText
         if (value === undefined) this.values.delete(ref)
         else this.values.set(ref, value)
@@ -430,8 +572,11 @@ export class LocalCredentialProvider extends CredentialProvider {
       if (!isENOENT(error)) throw error
       return
     }
-    this.values = parseCredentialsDocument(text, this.spec.filename)
-    this.text = text
+    // Decrypt at rest transparently; `this.text` keeps the cleartext snapshot so
+    // comment-preserving edits and equality checks stay unchanged.
+    const plain = deserializeFileText(text)
+    this.values = parseCredentialsDocument(plain, this.spec.filename)
+    this.text = plain
   }
 
   /* jscpd:ignore-start -- same deliberate mirror of settings-file's reload and
@@ -466,17 +611,20 @@ export class LocalCredentialProvider extends CredentialProvider {
     // Re-checked on every reload and before every write: an external editor or
     // a restored backup can loosen the mode after boot.
     await assertOwnerOnly(this.spec.filename)
-    let text: string | undefined
+    let raw: string | undefined
     try {
-      text = await readFile(this.spec.filename, 'utf8')
+      raw = await readFile(this.spec.filename, 'utf8')
     } catch (error) {
       if (!isENOENT(error)) throw error
-      text = undefined
+      raw = undefined
     }
-    if (text === this.text || this.isClosed()) return
-    const next = text === undefined ? new Map<string, string>() : parseCredentialsDocument(text, this.spec.filename)
+    const plain = raw === undefined ? undefined : deserializeFileText(raw)
+    // Compare the cleartext snapshot, never the ciphertext, so an unchanged
+    // document does not reload on every poll.
+    if (plain === this.text || this.isClosed()) return
+    const next = plain === undefined ? new Map<string, string>() : parseCredentialsDocument(plain, this.spec.filename)
     const changed = this.changedRefs(this.values, next)
-    this.text = text
+    this.text = plain
     this.values = next
     for (const ref of changed) this.notifyUpdated(ref)
   }
