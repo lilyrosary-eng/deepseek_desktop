@@ -42,6 +42,8 @@
 
 每个 `modelPolicies` 配置项都接受上述策略字段，但不接受 `auto` 和 `modelPolicies` 自身。如果配置项提供任意一个保留字段，就替换默认策略的保留选择；否则继承保留设置。摘要提供方／模型在每个配置项内仍然成对。
 
+`maxOverflowRetries` 默认为 `1`，除非有明确理由，否则应保持该值。设为 `0` 会禁用溢出恢复：规范的上下文窗口溢出将保留原始提供方错误并直接呈现给用户，而不是尝试自动压缩。仅在自动恢复确实不可取时才适合关闭——例如锁定部署环境要求摘要器永不运行，或对话的每次溢出都应由操作员处理而非悄悄缩减历史。请注意，恢复仅在压缩产生可持久表层进展时运行；无法缩减表层的恢复尝试同样保留原始错误，因此 `0` 主要是移除尝试本身。除此之外没有其他行为差异，将该值调高到 `1` 以上只是允许每次溢出执行更多恢复尝试。
+
 适配器可能无法为有效动态路由返回容量，已解析容量也可能暴露无效的绝对保留预算。此时手动压力检查会抛出目标特定配置错误；自动 listener 会对该精确目标警告一次，并携带完整历史继续。不相关的操作性失败仍会独立可见。规范提供方溢出仍会尝试恢复，因为提供方已确立压缩的必要性。
 
 ## 用法
@@ -65,6 +67,10 @@ export function apply(ctx: Context): void {
 ```
 
 加载插件会注册 `ctx.compaction`。在该插件之前添加同级 [`dsh-compaction-tool-result-pruner`](../compaction-tool-result-pruner/README.md) 以启用可选的不依赖模型的处理阶段。当 `auto: true`（默认）时，它会在 token 压力下自动压缩。同级 [`dsh-command-compact`](../command-compact/README.md) 调用 `ctx.compaction.compactNow(...)`；编程调用方也可以直接使用任一 seam 操作。
+
+### 监控
+
+`ctx.compaction.diagnostics(session)` 会从会话的可持久事件日志和 token meter 聚合压缩活动与当前压力，不会触发或变更任何压缩。它返回：总成功与失败交易次数、最近一次成功压缩释放的估计 token 数及其创建时间（epoch 毫秒）、最新持久请求目标，以及当前估计表层 token 数。当路由模型的容量可解析时，`pressureRatio` 报告当前 token 占压缩阈值的比例（`1` 表示压力恰好达到阈值）；否则省略该字段。这是 UI 或命令判断压缩是否跟得上压力的预期入口。没有需要清除的按次状态——这些数字始终由日志推导而来。
 
 例如，同一个压缩插件可以安全服务于容量不同的模型，并应用一项目标特定策略：
 
@@ -92,7 +98,11 @@ export function apply(ctx: Context): void {
 
 ```markdown
 This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint.
+
+Created 2026-08-19T12:00:00.000Z
 ```
+
+当被压缩范围跨多个轮次时，会在 `Created` 行之前插入 `Turns X–Y` 行。创建时间戳让恢复的模型（以及检查点的任何消费方）无需依赖内容即可将摘要定位到对话的时间轴上。
 
 #### Token 影响
 

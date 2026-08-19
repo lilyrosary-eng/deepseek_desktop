@@ -37,6 +37,11 @@ function conversationHasCjk(messages: readonly Message[]): boolean {
 const CHECKPOINT_PREAMBLE =
   'This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint.'
 
+/** Render the checkpoint's creation time in UTC; deterministic within a process so tests can assert its shape. */
+function checkpointTimestamp(date: Date = new Date()): string {
+  return date.toISOString()
+}
+
 /**
  * The replayed conversation surface the summarizer condenses. Reproducing the
  * last routed request's system prompt, tools, and leading messages verbatim
@@ -160,14 +165,19 @@ export async function summarizeWithLlm(
  * Wrap raw summary blocks in the durable checkpoint framing.
  * @param summary - safe text-only model output.
  * @param turnRange - optional turn numbers spanning the compacted region, included in the preamble.
+ * @param createdAt - optional checkpoint creation time; defaults to now.
  * @returns content for the synthesized replacement user message.
  */
-export function frameSummary(summary: readonly ContentBlock[], turnRange?: { start: number; end: number }): ContentBlock[] {
+export function frameSummary(
+  summary: readonly ContentBlock[],
+  turnRange?: { start: number; end: number },
+  createdAt: Date = new Date(),
+): ContentBlock[] {
   const rangeInfo = turnRange === undefined
     ? ''
     : `\n\nTurns ${turnRange.start}–${turnRange.end}`
   return [
-    { type: 'text', text: `${CHECKPOINT_PREAMBLE}${rangeInfo}\n\n${SUMMARY_OPEN_TAG}` },
+    { type: 'text', text: `${CHECKPOINT_PREAMBLE}${rangeInfo}\n\nCreated ${checkpointTimestamp(createdAt)}\n\n${SUMMARY_OPEN_TAG}` },
     ...summary,
     { type: 'text', text: SUMMARY_CLOSE_TAG },
   ]

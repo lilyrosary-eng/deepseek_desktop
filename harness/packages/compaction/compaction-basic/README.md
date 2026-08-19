@@ -42,6 +42,8 @@ Every setting is optional. Top-level policy fields are defaults for every routed
 
 Every `modelPolicies` entry accepts the policy fields above except `auto` and `modelPolicies` itself. If an entry supplies either retention field, it replaces the default policy's retention choice; otherwise retention is inherited. Summarization provider/model remain a pair inside each entry.
 
+`maxOverflowRetries` defaults to `1`, and you should leave it there unless you have a concrete reason to change it. Setting it to `0` disables overflow recovery: a canonical context-window overflow then preserves the original provider error and surfaces it to the user instead of attempting an automatic compaction. That is appropriate only when automatic recovery is genuinely undesirable — for example, a locked-down deployment where the summarizer must never run, or a conversation where every overflow should reach the operator rather than silently shrink history. Keep in mind recovery only runs when the compaction produces durable surface progress; a recovery attempt that cannot shrink the surface also preserves the original error, so `0` mainly removes the attempts themselves. There is no other behavior difference, and raising the value above `1` simply permits more recovery attempts per overflow.
+
 An adapter may return no capacity for a valid dynamic route, and resolved capacity may expose an invalid absolute retention budget. Manual pressure checks then throw a target-specific configuration error; the automatic listener warns once for that exact target and continues with full history. Unrelated operational failures remain independently visible. Canonical provider overflow still attempts recovery because the provider has already established that compaction is necessary.
 
 ## Usage
@@ -65,6 +67,10 @@ export function apply(ctx: Context): void {
 ```
 
 Loading the plugin registers `ctx.compaction`. Add [`dsh-compaction-tool-result-pruner`](../compaction-tool-result-pruner/README.md) as a sibling before this plugin to enable the optional model-free pass. With `auto: true` (the default) it compacts automatically under token pressure. The sibling [`dsh-command-compact`](../command-compact/README.md) calls `ctx.compaction.compactNow(...)`; programmatic callers may also use any seam operation directly.
+
+### Monitoring
+
+`ctx.compaction.diagnostics(session)` aggregates a session's compaction activity and current pressure from its durable event log plus the token meter, without triggering or mutating a compaction. It returns the total successful and failed transactions, the estimated tokens released by the most recent successful compaction and its creation time (epoch ms), the latest durable request target, and the current estimated surface tokens. When the routed model's capacity resolves, `pressureRatio` reports current tokens as a fraction of the compaction threshold (`1` means pressure just reached the threshold); otherwise it is omitted. This is the intended surface for a UI or command that wants to show whether compaction is keeping up. There is no per-attempt state to clear — the numbers are always derived from the log.
 
 For example, the same compact plugin can safely serve models with different capacities and one target-specific policy:
 
@@ -92,7 +98,11 @@ After a successful step crosses the threshold, oversized tool results are first 
 
 ```markdown
 This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint.
+
+Created 2026-08-19T12:00:00.000Z
 ```
+
+When the compacted region spans more than one turn, a `Turns X–Y` line is inserted before the `Created` line. The creation timestamp lets the resuming model (and any consumer of the checkpoint) place the summary on the conversation's time axis without relying on its content.
 
 #### Token effect
 

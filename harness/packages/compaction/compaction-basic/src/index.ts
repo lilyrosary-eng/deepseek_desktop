@@ -31,12 +31,14 @@ import { summarizeWithLlm } from './summarizer.ts'
 import type { SummarizationInput, SummaryResult } from './summarizer.ts'
 import type {
   BasicCompactionConfig,
+  CompactionDiagnostics,
   ModelCompactPolicyConfig,
   ResolvedConfig,
 } from './types.ts'
 
 export type {
   BasicCompactionConfig,
+  CompactionDiagnostics,
   CompactionPolicyConfig,
   ModelCompactPolicyConfig,
   ResolvedCompactSpec,
@@ -355,6 +357,55 @@ export class BasicCompactionEngine extends CompactionEngine {
       { owner: 'current-turn', stability: 'whole-surface' },
       signal,
     )
+  }
+
+  /**
+   * Aggregate this session's compaction activity and current pressure for
+   * monitoring and diagnostics. The scan is read-only and derived entirely
+   * from the durable event log plus the token meter, so it never triggers or
+   * mutates a compaction. Pressure ratio resolves the routed model's capacity
+   * and is omitted when no target or no capacity is available.
+   * @param session - session whose compaction activity to summarize.
+   * @returns aggregated counts, the latest successful release, and current pressure.
+   */
+  async diagnostics(session: Session): Promise<CompactionDiagnostics> {
+    const events = session.events
+    let totalCompactions = 0
+    let failedCompactions = 0
+    let lastReleasedTokens: number | undefined
+    let lastCompactedAt: number | undefined
+    for (const event of events) {
+      if (event.type === 'compaction/start') totalCompactions += 1
+      if (event.type === 'compaction/end' && event.data.error !== undefined) failedCompactions += 1
+      if (event.type === 'compaction/summary') {
+        lastReleasedTokens = event.data.shadowedTokenCount
+        lastCompactedAt = event.time
+      }
+    }
+    const currentTokens = this.ctx.tokenMeter.measure(session).totalTokens
+    const target = routedTarget(session)
+    let pressureRatio: number | undefined
+    if (target !== undefined) {
+      try {
+        const policy = resolveTargetPolicy(this.config, target)
+        const info = await this.ctx.llm.resolveModelInfo(target.provider, target.model)
+        if (info.context?.contextWindow !== undefined && info.context.contextWindow > 0) {
+          const spec = resolveCompactSpec(policy, info.context.contextWindow)
+          if (spec.thresholdTokens > 0) pressureRatio = currentTokens / spec.thresholdTokens
+        }
+      } catch {
+        // A non-resolvable target or adapter capacity leaves pressure undefined.
+      }
+    }
+    return {
+      totalCompactions,
+      failedCompactions,
+      currentTokens,
+      ...lastReleasedTokens === undefined ? {} : { lastReleasedTokens },
+      ...lastCompactedAt === undefined ? {} : { lastCompactedAt },
+      ...target === undefined ? {} : { target },
+      ...pressureRatio === undefined ? {} : { pressureRatio },
+    }
   }
 
   /**

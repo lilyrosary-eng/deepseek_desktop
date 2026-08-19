@@ -74,3 +74,21 @@ export type ResolvedCompactSpec = Omit<ResolvedTargetPolicy, 'retainRatio' | 're
   readonly thresholdTokens: number
   readonly retainTokens: number
 }
+
+/** Aggregated compaction activity for one session, for monitoring and diagnostics. */
+export interface CompactionDiagnostics {
+  /** Successful compaction transactions observed on the session's durable log. */
+  readonly totalCompactions: number
+  /** Transactions that started but closed with an error, also recorded on the log. */
+  readonly failedCompactions: number
+  /** Estimated tokens released by the most recent successful compaction, when one exists. */
+  readonly lastReleasedTokens?: number
+  /** Unix epoch milliseconds of the most recent successful compaction, when one exists. */
+  readonly lastCompactedAt?: number
+  /** The routed target of the latest durable request, when one exists. */
+  readonly target?: Pick<LlmCallConfig, 'provider' | 'model'>
+  /** Current estimated surface tokens under the token meter. */
+  readonly currentTokens: number
+  /** Current pressure as a fraction of the routed model's threshold; absent when no target or capacity resolves. */
+  readonly pressureRatio?: number
+}
