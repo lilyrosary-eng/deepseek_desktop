@@ -50,6 +50,8 @@ declare module '@deepseek-ai/dsh-session/types' {
       maxTokens?: number
       /** Provider-reported token usage for the summarization request, when emitted. */
       usage?: TokenUsage
+      /** The turn numbers spanning the compacted region, when more than one turn is covered. */
+      turnRange?: { start: number; end: number }
     } & (
       | {
         /** Complete provider output before the backend's safe summary projection. */

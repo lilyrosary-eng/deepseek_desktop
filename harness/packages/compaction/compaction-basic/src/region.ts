@@ -367,7 +367,7 @@ async function summarizeCompaction(
 ): Promise<SummarizedCompaction> {
   const summaryResult = await dependencies.summarize(prepared.input, agent, signal)
   const checkpointMessage = createUserMessage({
-    content: frameSummary(summaryResult.summary),
+    content: frameSummary(summaryResult.summary, prepared.input.turnRange),
     source: compactCheckpointSource(compactionId, sourceCommandId),
   })
   const framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
@@ -458,6 +458,7 @@ function commitCompactionBody(
     model,
     ...maxTokens === undefined ? {} : { maxTokens },
     ...usage === undefined ? {} : { usage },
+    ...summarized.input.turnRange === undefined ? {} : { turnRange: summarized.input.turnRange },
   })
   session.append('user/message', checkpointMessage, {
     surfaceOp: { op: 'replace', start, end },
@@ -506,11 +507,43 @@ function buildSummarizationInput(
     // oxlint-disable-next-line typescript/no-non-null-assertion
     .map(seq => session.deriveEventMessage(events[seq]!))
     .filter((message): message is Message => message !== null)
+  const turnRange = computeTurnRange(events, shadowedSeqs)
   return {
     ...header?.system === undefined ? {} : { system: header.system },
     ...header?.tools === undefined ? {} : { tools: header.tools },
     messages: regionMessages,
+    ...turnRange === undefined ? {} : { turnRange },
   }
+}
+
+/**
+ * Derive the turn range spanning the shadowed surface region.
+ *
+ * We scan the log forward, tracking the current turn via turn/start events,
+ * and record the turn of every shadowed message. The result is the span from
+ * the first to the last such turn, provided at least one message was found.
+ */
+function computeTurnRange(
+  events: readonly SessionEvent[],
+  shadowedSeqs: readonly number[],
+): { start: number; end: number } | undefined {
+  if (shadowedSeqs.length === 0) return undefined
+  const shadowedSet = new Set(shadowedSeqs)
+  let currentTurn: number | undefined
+  let startTurn: number | undefined
+  let endTurn: number | undefined
+  for (const event of events) {
+    if (event.type === 'turn/start') {
+      currentTurn = event.data.turn
+      continue
+    }
+    if (shadowedSet.has(event.seq) && currentTurn !== undefined) {
+      if (startTurn === undefined) startTurn = currentTurn
+      endTurn = currentTurn
+    }
+  }
+  if (startTurn === undefined || endTurn === undefined || startTurn === endTurn) return undefined
+  return { start: startTurn, end: endTurn }
 }
 
 /** Inspect open-turn, unmatched-compaction, and latest seed-boundary state independently. */

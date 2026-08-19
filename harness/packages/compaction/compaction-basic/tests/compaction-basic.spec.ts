@@ -879,6 +879,33 @@ describe('compaction region transaction', () => {
     expect(replay.deriveMessages()).toEqual(session.deriveMessages())
   })
 
+  it('includes turn range in the checkpoint preamble when the region spans multiple turns', async () => {
+    const compact = service()
+    compact.rawOutput = [...compact.summary]
+    compact.usage = { inputTokens: 10, outputTokens: 2 }
+    const session = conversation(3)
+    const nodes = session.surface.nodes
+    const result = await compact.compactRegion(nodes[0]!, nodes[3]!, agent(session, MODEL), SIGNAL)
+    expect(result.shadowedSeqs).toHaveLength(4)
+    const summaryEvent = session.events.findLast(event => event.type === 'compaction/summary')
+    expect(summaryEvent?.data.turnRange).toEqual({ start: 1, end: 2 })
+    const head = session.deriveMessages()[0]!
+    const preambleText = head.content[0]?.type === 'text' ? head.content[0].text : ''
+    expect(preambleText).toContain('Turns 1–2')
+  })
+
+  it('omits turn range when the region contains only a single turn', async () => {
+    const compact = service()
+    compact.rawOutput = [...compact.summary]
+    compact.usage = { inputTokens: 10, outputTokens: 2 }
+    // conversation(1) produces a single-turn session; compact the only region.
+    const session = conversation(1)
+    const nodes = session.surface.nodes
+    await compact.compactRegion(nodes[0]!, nodes[nodes.length - 1]!, agent(session, MODEL), SIGNAL)
+    const summaryEvent = session.events.findLast(event => event.type === 'compaction/summary')
+    expect(summaryEvent?.data.turnRange).toBeUndefined()
+  })
+
   it('replays the latest routed header so the summarizer reuses the cache', async () => {
     const compact = service()
     const session = conversation(3)
@@ -1247,7 +1274,9 @@ describe('default one-shot summarizer', () => {
     expect(adapter.lastOptions?.system).toBe('REPLAYED SYSTEM')
     expect(adapter.lastOptions?.tools).toEqual(tools)
     const messages = adapter.lastOptions?.messages ?? []
-    expect(messages[0]).toEqual(prefix)
+    // Image blocks are stripped before sending to the summarizer.
+    const strippedPrefix = { ...prefix, content: [{ type: 'text', text: 'earlier turn' }] }
+    expect(messages[0]).toEqual(strippedPrefix)
     const last = messages.at(-1)?.content[0]
     const lastText = last?.type === 'text' ? last.text : ''
     expect(lastText).toContain('Write concise English engineering prose.')
@@ -1431,6 +1460,58 @@ describe('default one-shot summarizer', () => {
     }])
     await expect(compact.runSummarize(promptInput('history'), agent(conversation(1), MODEL)))
       .rejects.toMatchObject({ code: 'UNSUPPORTED_CONTENT' })
+  })
+
+  it('uses English instructions for non-CJK conversations', async () => {
+    const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'summary' }])
+    const session = conversation(1)
+    await compact.runSummarize(promptInput('hello there'), agent(session, MODEL), SIGNAL)
+    const instruction = adapter.lastOptions?.messages.at(-1)?.content[0]
+    const instructionText = instruction?.type === 'text' ? instruction.text : ''
+    expect(instructionText).toContain('Write concise English engineering prose.')
+    expect(instructionText).not.toContain('使用中文（简体）')
+  })
+
+  it('uses Chinese instructions when the conversation contains CJK text', async () => {
+    const { adapter, compact } = await summarizerHarness([{ type: 'text', text: '摘要' }])
+    const cjkInput: SummarizationInput = {
+      messages: [createUserMessage({
+        content: [{ type: 'text', text: '帮我修复这个bug' }],
+        source: { kind: 'user' },
+      })],
+    }
+    await compact.runSummarize(cjkInput, agent(conversation(1), MODEL), SIGNAL)
+    const instruction = adapter.lastOptions?.messages.at(-1)?.content[0]
+    const instructionText = instruction?.type === 'text' ? instruction.text : ''
+    expect(instructionText).toContain('使用中文（简体）撰写摘要')
+    expect(instructionText).not.toContain('Write concise English engineering prose.')
+  })
+
+  it('strips image blocks from replayed messages before sending to the summarizer', async () => {
+    const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'summary' }])
+    const prefix = createUserMessage({
+      content: [
+        { type: 'text', text: 'please look at this screenshot' },
+        {
+          type: 'image',
+          attachment: {
+            attachmentId: AttachmentId(`sha256:${'a'.repeat(64)}`),
+            mediaType: 'image/png',
+            bytes: 1,
+            width: 1,
+            height: 1,
+          },
+        },
+      ],
+      source: { kind: 'plugin', plugin: 'test' },
+    })
+    await compact.runSummarize({ messages: [prefix] }, agent(conversation(1), MODEL), SIGNAL)
+    const replayed = adapter.lastOptions?.messages ?? []
+    expect(replayed.length).toBeGreaterThan(0)
+    // First message should have only text blocks — image removed.
+    const firstContent = replayed[0]?.content ?? []
+    expect(firstContent.every(block => block.type !== 'image')).toBe(true)
+    expect(firstContent.some(block => block.type === 'text')).toBe(true)
   })
 })
 
