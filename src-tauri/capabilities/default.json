@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Allow Tauri commands from local app, harness (127.0.0.1) and external DeepSeek chat page",
-  "windows": ["main"],
+  "windows": ["main", "code-editor"],
   "local": true,
   "remote": {
     "urls": [
@@ -30,6 +30,14 @@
     "allow-uninstall-all-theme-plugins",
     "allow-read-theme-web-assets",
     "allow-restart-harness",
-    "allow-probe-summary-loop"
+    "allow-probe-summary-loop",
+    "allow-read-file-content",
+    "allow-write-file-content",
+    "allow-open-code-view",
+    "allow-open-system-terminal",
+    "allow-read-workspace-tree",
+    "allow-read-git-status",
+    "allow-open-ide-window",
+    "allow-pick-workspace-folder"
   ]
 }

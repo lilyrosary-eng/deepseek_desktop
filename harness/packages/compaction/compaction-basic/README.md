@@ -29,7 +29,7 @@ Every setting is optional. Top-level policy fields are defaults for every routed
 
 | Key | Required | Meaning |
 |---|---|---|
-| `thresholdRatio` | no (default `0.8`) | Compact at `floor(routedContextWindow × ratio)`. |
+| `thresholdRatio` | no (default `0.6`) | Compact at `floor(routedContextWindow × ratio)`. The default keeps a 40 % headroom so a turn whose surface climbs past the threshold in-flight — typically because the projection display unit rounds the visible fraction above 100 % while the surface is still building — crosses the threshold at the next boundary with room to release. |
 | `retainRatio` | no (default `0.16`) | Recent surface budget kept verbatim as a fraction of the routed context window; mutually exclusive with `retainTokens`. |
 | `retainTokens` | no | Absolute recent surface budget kept verbatim; mutually exclusive with `retainRatio` and must be below the resolved threshold. |
 | `summarizationProvider` | no (default `''`) | Set together with `summarizationModel`; an empty pair resolves the latest logged request target, then the `AgentOptions` pair. |
@@ -45,6 +45,10 @@ Every `modelPolicies` entry accepts the policy fields above except `auto` and `m
 `maxOverflowRetries` defaults to `1`, and you should leave it there unless you have a concrete reason to change it. Setting it to `0` disables overflow recovery: a canonical context-window overflow then preserves the original provider error and surfaces it to the user instead of attempting an automatic compaction. That is appropriate only when automatic recovery is genuinely undesirable — for example, a locked-down deployment where the summarizer must never run, or a conversation where every overflow should reach the operator rather than silently shrink history. Keep in mind recovery only runs when the compaction produces durable surface progress; a recovery attempt that cannot shrink the surface also preserves the original error, so `0` mainly removes the attempts themselves. There is no other behavior difference, and raising the value above `1` simply permits more recovery attempts per overflow.
 
 An adapter may return no capacity for a valid dynamic route, and resolved capacity may expose an invalid absolute retention budget. Manual pressure checks then throw a target-specific configuration error; the automatic listener warns once for that exact target and continues with full history. Unrelated operational failures remain independently visible. Canonical provider overflow still attempts recovery because the provider has already established that compaction is necessary.
+
+Automatic pressure compaction fires from two observation points so the trigger does not lag a surface that crossed the threshold mid-turn: the pre-step listener on the next step boundary, and the turn-stopping listener once a user-driven turn is otherwise complete. By that point the surface reflects every assistant message and tool result the turn produced, so it is the earliest opportunity to react to a pressure that already exceeded the visible capacity during the in-flight step. Both listeners are best-effort and never abort the turn or step on a compaction failure.
+
+When a pressure-triggered compaction succeeds in shrinking the surface below the threshold, the engine returns immediately. When the first compaction does not move the surface under the threshold — most often because the retained recent tail dominates the surface and no balanced head-anchored range is selectable — the engine retries with the tail-retained budget halved. Each retry halves the budget again, stopping at one eighth of the original. With the default `compactionRetries: 1` this gives two attempts at progressively smaller budgets; raising `compactionRetries` lets the engine try smaller budgets without ever going below the one-eighth floor. When every attempt still leaves the surface at or above the threshold, the engine raises a configuration error that names the surviving token total so the operator can act.
 
 ## Usage
 
@@ -77,7 +81,7 @@ For example, the same compact plugin can safely serve models with different capa
 ```yaml
 - name: '@deepseek-ai/dsh-compaction-basic'
   config:
-    thresholdRatio: 0.8
+    thresholdRatio: 0.6
     retainRatio: 0.16
     modelPolicies:
       - provider: local

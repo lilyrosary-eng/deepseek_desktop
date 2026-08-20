@@ -115,6 +115,14 @@ pub fn run() {
             theme::read_theme_web_assets,
             theme::restart_harness_cmd,
             theme::probe_summary_loop,
+            theme::read_file_content,
+             theme::write_file_content,
+             theme::open_code_view,
+             theme::open_system_terminal,
+             theme::read_workspace_tree,
+             theme::read_git_status,
+             theme::open_ide_window,
+             theme::pick_workspace_folder,
         ])
         .setup(move |app| {
             let port = find_free_port().unwrap_or(DEFAULT_HARNESS_PORT);
@@ -300,3 +308,6 @@ pub fn run() {
             }
         });
 }
+
+
+

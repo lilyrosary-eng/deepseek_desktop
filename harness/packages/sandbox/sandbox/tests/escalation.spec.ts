@@ -91,6 +91,10 @@ describe('approveEscalation', () => {
     expect(seen).toEqual([])
   })
 
+  it('keeps the shared validator strict for non-widening requests under full access', async () => {
+    await expect(approveEscalation(req({ requestedMode: 'danger-full-access', effectiveMode: 'danger-full-access' as never }), ingredients()))
+      .resolves.toBe('danger-full-access')
+  })
   it('a missing approval service and an agent-less call each fail closed with distinct text', async () => {
     await expect(approveEscalation(req(), ingredients({ approver: undefined }))).rejects.toThrow(/no approval service is composed/)
     await expect(approveEscalation(req(), ingredients({ agent: undefined }))).rejects.toThrow(/no agent to route it through/)

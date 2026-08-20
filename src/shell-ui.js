@@ -1,4 +1,4 @@
-(() => {
+﻿(() => {
   if (window.__dshShellMounted) return;
   window.__dshShellMounted = true;
 
@@ -58,6 +58,8 @@
     }
     return rawInvoke(cmd, args);
   };
+  window.__dshOpenCode = (filePath, workspaceRoot) => invoke('open-code-view', { filePath, workspaceRoot });
+  window.__dshOpenIde = (workspaceRoot) => invoke('open-ide-window', { workspaceRoot });
 
   function logError(label, err) {
     console.error(`[dsh-shell] ${label}:`, err);
@@ -163,6 +165,7 @@
           background-attachment: fixed !important;
           background-repeat: no-repeat !important;
         }
+     
       `;
       // Only Harness containers should be forced transparent to reveal the
       // imported scene. On chat.deepseek.com this hides the app's own
@@ -217,7 +220,7 @@
           --dsw-alias-bg-skeleton: transparent !important;
           --dsw-specific-menu: transparent !important;
         }
-      `;
+   `;
     }
 
     if (cfg.customCss) {
@@ -653,7 +656,8 @@
       .probe-loop-badge.ok { background: rgba(80, 200, 120, 0.18); color: #7ee2a0; }
       .probe-loop-badge.warn { background: rgba(240, 170, 60, 0.18); color: #f3c269; }
       .probe-loop-badge.err { background: rgba(240, 90, 90, 0.18); color: #f08a8a; }
-      .hidden { display: none !important; }
+      
+.hidden { display: none !important; }
     </style>
     <button id="btn" title="切换模式" aria-label="切换模式">${ICON_SWITCH}</button>
     <div id="backdrop"></div>
@@ -673,8 +677,7 @@
             <span class="name">网页对话模式</span>
             <span class="sub">chat.deepseek.com</span>
           </span>
-        </button>
-        <div class="drawer-footer">
+         <button class="item" id="ide-entry"><span class="icon">{ }</span><span class="meta"><span class="name">IDE</span><span class="sub">代码编辑、文件树与 Git</span></span></button>
           <button id="settings-btn" title="设置" aria-label="设置">${ICON_SETTINGS}</button>
         </div>
       </div>
@@ -732,7 +735,6 @@
   const copyDiagnosticsBtn = shadow.getElementById('copy-diagnostics-btn');
   const probeLoopBtn = shadow.getElementById('probe-loop-btn');
   const probeLoopBadge = shadow.getElementById('probe-loop-badge');
-
   const statusDot = shadow.querySelector('[data-mode="harness"] .dot');
   const statusText = shadow.querySelector('[data-mode="harness"] .status-text');
 
@@ -748,7 +750,6 @@
   }
 
   window.__dshShell = { setStatus };
-
   function openDrawer() {
     drawer.classList.add('show');
     backdrop.classList.add('show');
@@ -999,6 +1000,8 @@
     }
   }
 
+  shadow.getElementById('ide-entry')?.addEventListener('click', () => { closeDrawer(); void window.__dshOpenIde?.(window.__dshWorkspaceRoot || null); });
+
   btn.addEventListener('click', openDrawer);
   backdrop.addEventListener('click', closeDrawer);
   settingsBtn.addEventListener('click', (e) => { e.stopPropagation(); showSettings(); });
@@ -1007,7 +1010,7 @@
     if (e.key === 'Escape') closeDrawer();
   });
 
-  shadow.querySelectorAll('.item').forEach((item) => {
+  shadow.querySelectorAll('.item[data-mode]').forEach((item) => {
     if (item.dataset.mode === currentMode) item.classList.add('active');
     item.addEventListener('click', () => {
       closeDrawer();
@@ -1015,7 +1018,6 @@
       if (location.href !== url) location.href = url;
     });
   });
-
   importFolderBtn.addEventListener('click', importThemeFolder);
   importArchiveBtn.addEventListener('click', importThemeArchive);
   bgImageBtn.addEventListener('click', pickBackgroundImage);
@@ -1056,3 +1058,12 @@
     document.addEventListener('DOMContentLoaded', () => document.body.appendChild(root));
   }
 })();
+
+
+
+
+
+
+
+
+

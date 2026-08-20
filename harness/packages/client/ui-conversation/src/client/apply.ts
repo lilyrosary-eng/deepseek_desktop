@@ -1,4 +1,4 @@
-/** Registers the conversation components, shared store, and service callbacks. */
+﻿/** Registers the conversation components, shared store, and service callbacks. */
 import type { Context } from '@deepseek-ai/cordis'
 import { resolveSlotLabel, type BoundActions } from '@deepseek-ai/dsh-client-ui-slots'
 import {
@@ -394,10 +394,20 @@ export function apply(ctx: Context): void {
         fileMentions: owner => ctx.get('chatFileMentions')?.forClosing(owner),
         openFile: (path) => {
           const cwd = sessions.list.getSnapshot().byId[sessionId]?.cwd
-          void workspaces.openPath(resolveWorkspacePath(cwd, path)).catch(() => {
-            // Host/OS open failures stay silent in the chat row; the native
-            // app surfaces its own error dialog when the path is unusable.
-          })
+          const resolved = resolveWorkspacePath(cwd, path)
+          ;(globalThis as any).__dshWorkspaceRoot = cwd
+          const tauri = (globalThis as any).__TAURI__
+          const bridge = (globalThis as any).__dshOpenCode
+          const desktopInvoke = bridge ?? tauri?.core?.invoke ?? tauri?.invoke ?? (globalThis as any).__TAURI_INTERNALS__?.invoke
+          if (desktopInvoke) {
+            void (bridge ? desktopInvoke(resolved, cwd) : desktopInvoke('open-code-view', { filePath: resolved, workspaceRoot: cwd })).catch((error: unknown) => {
+              console.error('[dsh] in-app code editor failed', error)
+              window.alert(`应用内编辑器打开失败：${error instanceof Error ? error.message : String(error)}`)
+            })
+            return
+          }
+          console.error('[dsh] editor bridge unavailable; refusing native application fallback')
+          window.alert('应用内编辑器桥接不可用，请重启应用后重试。')
         },
         loadOlder: () => { void scoped.loadOlder() },
         loadImage: attachment => conversation.resolveImage(sessionId, attachment),
@@ -454,3 +464,5 @@ export function apply(ctx: Context): void {
   }, DetailsPanel)
 
 }
+
+

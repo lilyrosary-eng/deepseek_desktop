@@ -243,6 +243,11 @@ export class WorkspaceRuntime implements IWorkspaces {
    * @param path - absolute or host-resolvable path.
    */
   async openPath(path: string): Promise<void> {
+    const editorBridge = (globalThis as any).__dshOpenCode
+    if (typeof editorBridge === 'function') {
+      await editorBridge(path)
+      return
+    }
     const response = await this.api.host.openPath({ path })
     if (!response.result.ok) {
       throw new Error(`path open failed: ${response.result.error.message}`)

@@ -220,6 +220,9 @@ export function apply(ctx: Context, config: Config = {}): void {
       throw new Error('sandbox_permissions is not available in this composition (no sandboxing executor to escalate)')
     }
     const effectiveMode = (standingPolicy as SandboxExecutionPolicy).mode
+    // Repeatedly sending the current mode is a no-op, not an escalation. Do not
+    // ask for approval or pass the same mode through the widening validator.
+    if (mode === 'danger-full-access' && mode === effectiveMode) return Promise.resolve(effectiveMode)
     return approveEscalation(
       { requestedMode: mode, justification, effectiveMode, subject: 'command' },
       {

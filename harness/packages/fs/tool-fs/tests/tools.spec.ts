@@ -875,6 +875,14 @@ describe('sandbox escalation API (write/edit)', () => {
     expect(text(result)).not.toContain('[sandbox:')
   })
 
+  it('treats a repeated current-mode request as a no-op', async () => {
+    const { ctx, fs } = await setupConfining({ approval: true })
+    const events = [{ type: 'turn/start' }, { type: 'sandbox/mode', data: { mode: 'danger-full-access' } }]
+    const agent = escalationAgent(events)
+    const result = await call(ctx, 'write', { file_path: 'a.txt', content: 'x', sandbox_permissions: 'danger-full-access', justification: 'already granted' }, agent)
+    expect(result.isError).toBe(false)
+    expect(fs.stamped).toEqual([{ mode: 'danger-full-access', workspaceRoot: resolve('/session-project') }])
+  })
   it('an approved escalation stamps the granted mode onto that write', async () => {
     const { ctx, fs } = await setupConfining({ approval: true })
     ctx.on('approval/request', () => Promise.resolve('allowed-once' as const))

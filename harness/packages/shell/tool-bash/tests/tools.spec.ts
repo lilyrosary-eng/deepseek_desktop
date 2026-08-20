@@ -640,6 +640,18 @@ describe('sandbox escalation through the generic task producer', () => {
     expect(bash.modes).toEqual([])
   })
 
+  it('treats a repeated current-mode request as a no-op', async () => {
+    const { ctx, bash } = await setupSandboxed(true)
+    const agent = sandboxAgent('danger-full-access')
+    const result = await call(ctx, 'bash', {
+      command: 'true',
+      description: 'Verify current access',
+      sandbox_permissions: 'danger-full-access',
+      justification: 'already granted',
+    }, agent)
+    expect(result.isError).toBe(false)
+    expect(bash.modes).toEqual(['danger-full-access'])
+  })
   it('runs a granted foreground or background call under the approved mode', async () => {
     const { ctx, bash } = await setupSandboxed(true)
     ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))

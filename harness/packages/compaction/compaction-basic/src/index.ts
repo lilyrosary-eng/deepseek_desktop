@@ -166,6 +166,28 @@ export class BasicCompactionEngine extends CompactionEngine {
       return next()
     })
 
+    // Turn-stopping runs once a user-driven turn is otherwise complete and
+    // before the agent closes it. By that point the surface reflects every
+    // assistant message and tool result this turn produced, so it is the
+    // earliest opportunity to react to a pressure that already exceeded
+    // 100 % during the in-flight step without waiting for the next pre-step
+    // boundary. The listener is best-effort: a failed compaction here does
+    // not abort the turn, mirroring the pre-step handler.
+    ctx.on('agent/turn-stopping', async ({ agent, signal }): Promise<void> => {
+      if (signal.aborted) return
+      try {
+        const result = await this.compactIfNeeded(agent, 'pressure', signal)
+        if (result !== null) logResult(result, 'turn-stop pressure')
+      } catch (error: unknown) {
+        if (error instanceof TargetPressureConfigError) {
+          if (this.warnedPressureConfigTargets.has(error.targetKey)) return
+          this.warnedPressureConfigTargets.add(error.targetKey)
+        }
+        const message = error instanceof Error ? error.message : String(error)
+        ctx.logger.warn(`turn-stop compaction failed: ${message}; turn will close`)
+      }
+    })
+
     ctx.on('agent/status', ({ agent, status }) => {
       if (status === 'idle') this.overflowRetries.delete(agent)
     })
@@ -315,7 +337,16 @@ export class BasicCompactionEngine extends CompactionEngine {
 
     let result: CompactionResult | null = null
     for (let attempt = 0; attempt <= spec.compactionRetries; attempt += 1) {
-      const range = selectCompactableRange(agent.session, measurement, spec.retainTokens)
+      // Each retry that fails to clear the threshold halves the tail-retained
+      // budget so the next selection can collapse a larger span. Halving
+      // stops at one eighth of the original budget — three failed retries
+      // beyond the original are enough to surface a real misconfiguration,
+      // and going lower would discard context with no guarantee of progress.
+      const retainTokens = Math.max(
+        Math.floor(spec.retainTokens / Math.pow(2, attempt)),
+        Math.floor(spec.retainTokens / 8),
+      )
+      const range = selectCompactableRange(agent.session, measurement, retainTokens)
       if (range === null) {
         /* v8 ignore else -- concrete replacement preserves a compactable checkpoint; subclass hooks cannot mutate it. */
         if (result === null) return null

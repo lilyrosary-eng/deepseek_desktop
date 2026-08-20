@@ -94,6 +94,11 @@ export class FsSandboxController {
       throw new Error('sandbox_permissions is not available in this composition (no sandboxing filesystem to escalate)')
     }
     const policy = standingPolicy as SandboxExecutionPolicy
+    // A model can repeat the advertised target after the session has already
+    // reached it (for example, danger-full-access -> danger-full-access). This
+    // is not an escalation and must not trigger a second approval request or a
+    // non-widening error. Keep the call under the standing policy instead.
+    if (args.sandbox_permissions === 'danger-full-access' && args.sandbox_permissions === policy.mode) return policy
     const approvedMode = await approveEscalation(
       { requestedMode: args.sandbox_permissions, justification: args.justification, effectiveMode: policy.mode, subject: 'operation' },
       {

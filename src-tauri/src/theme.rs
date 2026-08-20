@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use base64::Engine;
 use flate2::read::GzDecoder;
 use serde_json::{json, Map, Value};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 const MAX_CSS_BYTES: u64 = 512 * 1024;
@@ -1177,6 +1177,203 @@ pub fn read_theme_web_assets(plugin_root: String) -> Result<Value, String> {
         "dayCompanion": extract_ts_data_uri(&generated, "DEEP_WHALE_DAY_COMPANION"),
         "nightCompanion": extract_ts_data_uri(&generated, "DEEP_WHALE_NIGHT_COMPANION"),
     }))
+}
+
+/// Read the content of a file for code viewing.
+#[tauri::command(rename = "read-file-content")]
+pub fn read_file_content(path: String) -> Result<String, String> {
+    let path_buf = PathBuf::from(&path);
+    if !path_buf.exists() {
+        return Err(format!("文件不存在: {}", path));
+    }
+    if !path_buf.is_file() {
+        return Err(format!("不是文件: {}", path));
+    }
+    fs::read_to_string(&path_buf)
+        .map_err(|e| format!("读取文件失败: {e}"))
+}
+
+/// Write edited text back to a file.
+#[tauri::command(rename = "write-file-content")]
+pub fn write_file_content(path: String, content: String) -> Result<(), String> {
+    let path_buf = PathBuf::from(&path);
+    if !path_buf.is_file() {
+        return Err(format!("不是文件: {}", path));
+    }
+    fs::write(&path_buf, content).map_err(|e| format!("写入文件失败: {e}"))
+}
+
+fn find_project_root(path: &Path) -> Result<PathBuf, String> {
+    let mut dir = if path.is_dir() {
+        path.to_path_buf()
+    } else {
+        path.parent()
+            .map(Path::to_path_buf)
+            .ok_or_else(|| "无法确定项目目录".to_string())?
+    };
+    loop {
+        // A repository marker is the strongest signal and supports both normal
+        // .git directories and worktree .git files.
+        if dir.join(".git").exists() {
+            return Ok(dir);
+        }
+        // Also support common projects that are not Git repositories.
+        if ["package.json", "Cargo.toml", "pyproject.toml", "go.mod", "pom.xml"]
+            .iter()
+            .any(|name| dir.join(name).is_file())
+        {
+            return Ok(dir);
+        }
+        if !dir.pop() {
+            return Err("未找到项目根目录（未发现 .git 或项目清单）".to_string());
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn ps_literal(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+
+/// Launch a native Windows terminal in a new, explicitly non-elevated or elevated window.
+#[tauri::command(rename = "open-system-terminal")]
+pub fn open_system_terminal(kind: String, path: String, workspace_root: Option<String>) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+        const CREATE_NEW_CONSOLE: u32 = 0x00000010;
+
+        let root = workspace_root
+            .filter(|value| !value.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or(find_project_root(Path::new(&path))?);
+        if !root.is_dir() {
+            return Err(format!("工作区根目录不存在: {}", root.display()));
+        }
+        let root_text = root.to_string_lossy().to_string();
+        let mut command;
+
+        match kind.as_str() {
+            // Do not use wt.exe here: wt.exe can connect to an already-running
+            // elevated Windows Terminal server, making a normal tab elevated.
+            "powershell" => {
+                command = Command::new("conhost.exe");
+                command.args(["powershell.exe", "-NoExit", "-NoProfile"]);
+                command.current_dir(&root);
+                command.creation_flags(CREATE_NEW_CONSOLE);
+            }
+            "cmd" => {
+                command = Command::new("conhost.exe");
+                command.args(["cmd.exe", "/K"]);
+                command.current_dir(&root);
+                command.creation_flags(CREATE_NEW_CONSOLE);
+            }
+            // Run conhost itself with RunAs, so the elevated terminal is a new
+            // process/window and cannot accidentally reuse a normal terminal.
+            "admin-powershell" => {
+                command = Command::new("powershell.exe");
+                let script = format!(
+                    "Start-Process -FilePath 'conhost.exe' -Verb RunAs -WorkingDirectory {} -ArgumentList @('powershell.exe','-NoExit','-NoProfile')",
+                    ps_literal(&root_text),
+                );
+                command.args(["-NoProfile", "-Command", &script]);
+            }
+            "admin-cmd" => {
+                command = Command::new("powershell.exe");
+                let script = format!(
+                    "Start-Process -FilePath 'conhost.exe' -Verb RunAs -WorkingDirectory {} -ArgumentList @('cmd.exe','/K')",
+                    ps_literal(&root_text),
+                );
+                command.args(["-NoProfile", "-Command", &script]);
+            }
+            _ => return Err(format!("不支持的终端类型: {kind}")),
+        }
+
+        command.spawn().map_err(|e| format!("启动终端失败: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (kind, path);
+        Err("当前仅实现 Windows 系统终端入口".to_string())
+    }
+}
+
+/// Open an editable code window for the given file path.
+#[tauri::command(rename = "open-code-view")]
+pub async fn open_code_view(app: AppHandle, file_path: String, workspace_root: Option<String>) -> Result<(), String> {
+    let path_buf = PathBuf::from(&file_path);
+    if !path_buf.is_file() {
+        return Err(format!("不是文件: {}", file_path));
+    }
+    if let Some(existing) = app.get_webview_window("code-editor") {
+        existing.emit("code-editor-open", &(file_path.clone(), workspace_root.clone())).map_err(|e| format!("发送编辑器事件失败: {e}"))?;
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+    let label = "code-editor";
+    let encoded_path = urlencoding::encode(&file_path);
+    let encoded_root = workspace_root.as_deref().map(urlencoding::encode).map(|value| value.into_owned()).unwrap_or_default();
+    let window = tauri::WebviewWindowBuilder::new(
+        &app,
+        label,
+        tauri::WebviewUrl::App(format!("code-view.html?path={encoded_path}&workspaceRoot={encoded_root}").into()),
+    )
+    .title(&format!("{} - 代码编辑器", path_buf.file_name().and_then(|v| v.to_str()).unwrap_or("文件")))
+    .inner_size(1100.0, 760.0)
+    .center()
+    .build()
+    .map_err(|e| format!("创建代码编辑窗口失败: {e}"))?;
+    let _ = window.set_focus();
+    Ok(())
+}
+
+
+#[derive(serde::Serialize)]
+pub struct WorkspaceEntry { name: String, path: String, kind: String, children: Vec<WorkspaceEntry> }
+
+fn build_workspace_tree(dir: &Path, depth: usize) -> WorkspaceEntry {
+    let mut children = Vec::new();
+    if depth > 0 { if let Ok(entries) = fs::read_dir(dir) {
+        let mut entries: Vec<_> = entries.flatten().collect(); entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries { let path = entry.path(); let name = entry.file_name().to_string_lossy().to_string();
+            if [".git", "node_modules", "target", "dist"].contains(&name.as_str()) { continue; }
+            if path.is_dir() { children.push(build_workspace_tree(&path, depth - 1)); }
+            else if path.is_file() { children.push(WorkspaceEntry { name, path: path.to_string_lossy().to_string(), kind: "file".into(), children: Vec::new() }); }
+        }
+    }}
+    WorkspaceEntry { name: dir.file_name().and_then(|v| v.to_str()).unwrap_or("workspace").into(), path: dir.to_string_lossy().to_string(), kind: "directory".into(), children }
+}
+
+#[tauri::command(rename = "read-workspace-tree")]
+pub fn read_workspace_tree(root: Option<String>) -> Result<WorkspaceEntry, String> {
+    let dir = root.map(PathBuf::from).unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+    if !dir.is_dir() { return Err(format!("工作区目录不存在: {}", dir.display())); }
+    Ok(build_workspace_tree(&dir, 4))
+}
+
+#[tauri::command(rename = "read-git-status")]
+pub fn read_git_status(root: String) -> Result<String, String> {
+    let output = std::process::Command::new("git").args(["status", "--short", "--branch"]).current_dir(&root).output().map_err(|e| format!("启动 git 失败: {e}"))?;
+    if !output.status.success() { return Err(String::from_utf8_lossy(&output.stderr).trim().to_string()); }
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+#[tauri::command(rename = "pick-workspace-folder")]
+pub async fn pick_workspace_folder(app: AppHandle) -> Result<String, String> {
+    let folder = app.dialog().file().blocking_pick_folder().ok_or("未选择文件夹")?;
+    Ok(folder.into_path().map_err(|e| e.to_string())?.to_string_lossy().to_string())
+}
+
+#[tauri::command(rename = "open-ide-window")]
+pub async fn open_ide_window(app: AppHandle, workspace_root: Option<String>) -> Result<(), String> {
+    let encoded_root = workspace_root.as_deref().map(urlencoding::encode).map(|v| v.into_owned()).unwrap_or_default();
+    if let Some(existing) = app.get_webview_window("ide") { let _ = existing.set_focus(); return Ok(()); }
+    tauri::WebviewWindowBuilder::new(&app, "ide", tauri::WebviewUrl::App(format!("ide.html?root={encoded_root}").into()))
+        .title("IDE").inner_size(1200.0, 800.0).center().build()
+        .map_err(|e| format!("创建 IDE 窗口失败: {e}"))?;
+    Ok(())
 }
 
 /// A small self-test used by `cargo test`.

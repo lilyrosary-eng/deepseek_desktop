@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>代码编辑器</title><link rel="stylesheet" href="code-view.css" /></head>
+<body>
+  <header class="titlebar">
+    <div class="brand">代码编辑器</div>
+    <div class="actions"><span id="status">正在加载…</span><button id="save" disabled>保存 <kbd>Ctrl/⌘ S</kbd></button><button id="find-toggle">查找</button><button id="terminal-toggle">终端</button><div id="terminal-menu" class="terminal-menu hidden"><button data-terminal="powershell">PowerShell</button><button data-terminal="cmd">CMD</button><button data-terminal="admin-powershell">管理员 PowerShell</button><button data-terminal="admin-cmd">管理员 CMD</button></div></div>
+  </header>
+  <nav id="tabs" class="tabs" aria-label="打开的文件"></nav>
+  <section id="findbar" class="findbar hidden"><input id="find-input" placeholder="查找" /><input id="replace-input" placeholder="替换为" /><button id="find-prev">上一个</button><button id="find-next">下一个</button><button id="replace-one">替换</button><button id="replace-all">全部替换</button><span id="find-count"></span></section>
+  <main class="editor-wrap"><div id="gutter" class="gutter" aria-hidden="true"></div><div class="editor"><pre id="highlight" aria-hidden="true"></pre><textarea id="source" spellcheck="false" wrap="off" aria-label="代码编辑器"></textarea></div></main>
+  <footer class="statusbar"><span id="cursor">Ln 1, Col 1</span><span id="language">Plain Text</span><span id="encoding">UTF-8</span></footer>
+  <script src="code-view.js"></script>
+</body></html>
