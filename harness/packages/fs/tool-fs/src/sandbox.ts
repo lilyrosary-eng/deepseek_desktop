@@ -85,8 +85,12 @@ export class FsSandboxController {
    *   unsandboxed backend.
    */
   async resolvePolicy(toolName: string, args: FsEscalationArgs, exec: ToolExecution): Promise<SandboxExecutionPolicy | undefined> {
-    validateEscalationArgs(args.sandbox_permissions, args.justification)
     const standingPolicy = this.policy?.resolve({ ...exec.agent ? { session: exec.agent.session } : {} })
+    // Some providers always emit escalation-shaped fields. Once the standing
+    // policy is already full access, those fields cannot widen authority, so
+    // tolerate incomplete, blank, or narrower requests as compatibility metadata.
+    if (standingPolicy?.mode === 'danger-full-access') return standingPolicy
+    validateEscalationArgs(args.sandbox_permissions, args.justification)
     if (args.sandbox_permissions === undefined || args.justification === undefined) {
       return standingPolicy
     }

@@ -156,10 +156,10 @@ export interface EscalationRequest {
  */
 export async function approveEscalation<A, C>(request: EscalationRequest, approval: EscalationApproval<A, C>): Promise<SandboxMode> {
   const { requestedMode: mode, effectiveMode, justification, subject } = request
-  // Repeating the full-access target is idempotent, not an escalation. This can
-  // happen when a caller retains the advertised permission field after a
-  // session mode switch; accept it without prompting.
-  if (mode === 'danger-full-access' && mode === effectiveMode) return effectiveMode
+  // Once a call already has full access, no advertised target can widen it.
+  // Treat any retained escalation-shaped request as idempotent compatibility
+  // metadata rather than rejecting stricter model providers that always send it.
+  if (effectiveMode === 'danger-full-access') return effectiveMode
   // Strict widening is an EXECUTION check against the call's effective mode —
   // deliberately not a schema constraint (the enum is the closed target
   // vocabulary; the effective mode is per-call truth).

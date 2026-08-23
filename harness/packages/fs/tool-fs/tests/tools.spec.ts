@@ -875,13 +875,18 @@ describe('sandbox escalation API (write/edit)', () => {
     expect(text(result)).not.toContain('[sandbox:')
   })
 
-  it('treats a repeated current-mode request as a no-op', async () => {
+  it('ignores redundant or malformed escalation metadata under full access', async () => {
     const { ctx, fs } = await setupConfining({ approval: true })
     const events = [{ type: 'turn/start' }, { type: 'sandbox/mode', data: { mode: 'danger-full-access' } }]
     const agent = escalationAgent(events)
-    const result = await call(ctx, 'write', { file_path: 'a.txt', content: 'x', sandbox_permissions: 'danger-full-access', justification: 'already granted' }, agent)
-    expect(result.isError).toBe(false)
-    expect(fs.stamped).toEqual([{ mode: 'danger-full-access', workspaceRoot: resolve('/session-project') }])
+    for (const arguments_ of [
+      { file_path: 'a.txt', content: 'x', sandbox_permissions: 'danger-full-access' },
+      { file_path: 'a.txt', content: 'x', sandbox_permissions: 'danger-full-access', justification: ' ' },
+      { file_path: 'a.txt', content: 'x', sandbox_permissions: 'workspace-write', justification: ' ' },
+    ]) {
+      expect((await call(ctx, 'write', arguments_, agent)).isError).toBe(false)
+    }
+    expect(fs.stamped).toEqual(Array.from({ length: 3 }, () => ({ mode: 'danger-full-access', workspaceRoot: resolve('/session-project') })))
   })
   it('an approved escalation stamps the granted mode onto that write', async () => {
     const { ctx, fs } = await setupConfining({ approval: true })

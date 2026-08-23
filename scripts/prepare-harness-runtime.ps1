@@ -21,10 +21,13 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 $Dest = Join-Path $RepoRoot 'src-tauri\resources\harness'
 
 # Local workspace packages whose built output should override the published
-# runtime. Add entries here whenever a local client/harness change must ship
-# inside the packaged app.
+# runtime. Each entry maps its workspace path to the published package name.
 $OverlayPackages = @(
-    'ui-model-selection'
+    @{ Path = 'packages\client\ui-model-selection'; Package = '@deepseek-ai\dsh-client-ui-model-selection' },
+    @{ Path = 'packages\sandbox\sandbox'; Package = '@deepseek-ai\dsh-sandbox' },
+    @{ Path = 'packages\shell\tool-bash'; Package = '@deepseek-ai\dsh-tool-bash' },
+    @{ Path = 'packages\shell\tool-pwsh'; Package = '@deepseek-ai\dsh-tool-pwsh' },
+    @{ Path = 'packages\fs\tool-fs'; Package = '@deepseek-ai\dsh-tool-fs' }
 )
 
 Write-Host "==> Preparing Harness runtime at $Dest"
@@ -63,19 +66,22 @@ if ($LASTEXITCODE -ne 0) {
     throw "npm rebuild failed"
 }
 
-foreach ($name in $OverlayPackages) {
-    $srcPkg = Join-Path $RepoRoot "harness\packages\client\$name"
-    $destPkg = Join-Path $Dest "node_modules\@deepseek-ai\dsh-client-$name"
+foreach ($overlay in $OverlayPackages) {
+    $srcPkg = Join-Path (Join-Path $RepoRoot 'harness') $overlay.Path
+    $destPkg = Join-Path (Join-Path $Dest 'node_modules') $overlay.Package
     if (-not (Test-Path (Join-Path $srcPkg 'lib'))) {
-        Write-Host "==> WARNING: local package $name has no lib output; skipping overlay"
+        Write-Host "==> WARNING: local package $($overlay.Path) has no lib output; skipping overlay"
         continue
     }
     if (-not (Test-Path $destPkg)) {
-        Write-Host "==> WARNING: published runtime has no @deepseek-ai/dsh-client-$name; skipping overlay"
+        Write-Host "==> WARNING: published runtime has no $($overlay.Package); skipping overlay"
         continue
     }
-    Write-Host "==> Overlaying local $name lib into runtime"
-    Copy-Item -Path (Join-Path $srcPkg 'lib') -Destination $destPkg -Recurse -Force
+    Write-Host "==> Overlaying local $($overlay.Package) lib into runtime"
+    robocopy (Join-Path $srcPkg 'lib') $destPkg /MIR /R:2 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -gt 7) {
+        throw "robocopy failed for $($overlay.Package) with exit code $LASTEXITCODE"
+    }
 }
 
 $Bin = Join-Path $Dest 'node_modules\@deepseek-ai\dsh\lib\bin.js'

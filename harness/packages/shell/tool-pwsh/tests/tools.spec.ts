@@ -620,6 +620,19 @@ describe('sandbox escalation through ctx.approval', () => {
     expect(bash.modes).toEqual([])
   })
 
+  it('ignores redundant or malformed escalation metadata under full access', async () => {
+    const { ctx, bash } = await setupSandboxed(true)
+    const agent = sandboxAgent('danger-full-access')
+    for (const arguments_ of [
+      { command: 'Write-Output ok', description: 'Verify current access', sandbox_permissions: 'danger-full-access' },
+      { command: 'Write-Output ok', description: 'Verify current access', sandbox_permissions: 'danger-full-access', justification: ' ' },
+      { command: 'Write-Output ok', description: 'Verify current access', sandbox_permissions: 'workspace-write', justification: ' ' },
+    ]) {
+      expect((await call(ctx, 'pwsh', arguments_, agent)).isError).toBe(false)
+    }
+    expect(bash.modes).toEqual(['danger-full-access', 'danger-full-access', 'danger-full-access'])
+  })
+
   it('runs a granted foreground or background call under the approved mode', async () => {
     const { ctx, bash } = await setupSandboxed(true)
     ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))

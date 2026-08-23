@@ -81,18 +81,20 @@ describe('approveEscalation', () => {
     expect(seen[0]?.reason).toBe('escalate sandbox to workspace-write: the user asked to write in the workspace')
   })
 
-  it('a non-widening request fails closed with its own text and never asks', async () => {
+  it('a non-widening request below full access fails closed, while full access is idempotent', async () => {
     const seen: unknown[] = []
     const spy = ingredients({ approver: approver('allowed-once', r => seen.push(r)) })
     await expect(approveEscalation(req({ requestedMode: 'read-only' }), spy))
       .rejects.toThrow(/not strictly wider than this call's current "read-only" mode/)
     await expect(approveEscalation(req({ requestedMode: 'workspace-write', effectiveMode: 'danger-full-access' as never }), spy))
-      .rejects.toThrow(/not strictly wider/)
+      .resolves.toBe('danger-full-access')
     expect(seen).toEqual([])
   })
 
-  it('keeps the shared validator strict for non-widening requests under full access', async () => {
+  it('treats every retained target under full access as compatibility metadata', async () => {
     await expect(approveEscalation(req({ requestedMode: 'danger-full-access', effectiveMode: 'danger-full-access' as never }), ingredients()))
+      .resolves.toBe('danger-full-access')
+    await expect(approveEscalation(req({ requestedMode: 'workspace-write', effectiveMode: 'danger-full-access' as never }), ingredients()))
       .resolves.toBe('danger-full-access')
   })
   it('a missing approval service and an agent-less call each fail closed with distinct text', async () => {
