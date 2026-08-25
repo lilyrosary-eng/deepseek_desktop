@@ -12,7 +12,6 @@ use std::time::Duration;
 use tauri::utils::config::WindowConfig;
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_updater::UpdaterExt;
 
 use harness::{
     find_free_port, harness_bin, kill_process_tree, open_log_file, spawn_harness, wait_for_port,
@@ -142,7 +141,6 @@ pub fn run() {
 
             let app_handle = app.handle().clone();
             let popup_app = app_handle.clone();
-            let updater_app = app_handle.clone();
 
             let harness_url = format!("http://127.0.0.1:{port}");
             let init_script = format!(
@@ -269,40 +267,9 @@ pub fn run() {
                 });
             });
 
-            // 自动更新：启动后稍等片刻再检查，避免和 Harness 冷启动抢资源。
-            #[cfg(desktop)]
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(15));
-                tauri::async_runtime::block_on(async move {
-                    let builder = updater_app.updater_builder().build();
-                    let update = match builder {
-                        Ok(builder) => match builder.check().await {
-                            Ok(update) => update,
-                            Err(err) => {
-                                eprintln!("[updater] check failed: {err}");
-                                return;
-                            }
-                        },
-                        Err(err) => {
-                            eprintln!("[updater] builder failed: {err}");
-                            return;
-                        }
-                    };
-
-                    let Some(update) = update else {
-                        eprintln!("[updater] no update available");
-                        return;
-                    };
-
-                    eprintln!("[updater] found update {}", update.version);
-                    if let Err(err) = update.download_and_install(|_, _| {}, || {}).await {
-                        eprintln!("[updater] install failed: {err}");
-                        return;
-                    }
-                    eprintln!("[updater] installed, restarting");
-                    updater_app.restart();
-                });
-            });
+            // Automatic updater checks are intentionally disabled until a valid
+            // signed release endpoint is configured. The About page owns the
+            // explicit Harness runtime update flow.
 
             Ok(())
         })

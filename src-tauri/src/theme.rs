@@ -1392,11 +1392,23 @@ pub fn get_about_info(app: tauri::AppHandle) -> Result<AboutInfo, String> {
         return Ok(AboutInfo { desktop_version, dsh_version, runtime_source, local_overlays });
     }
     let pkg = harness_dir.join("node_modules").join("@deepseek-ai").join("dsh").join("package.json");
-    let dsh_version = read_package_version(&pkg).unwrap_or_else(|| "unknown".to_string());
+    let cli_pkg = harness_dir.join("apps").join("cli").join("package.json");
+    let root_pkg = harness_dir.join("package.json");
+    let dsh_version = read_package_version(&pkg)
+        .or_else(|| read_package_version(&cli_pkg))
+        .or_else(|| read_package_version(&root_pkg))
+        .unwrap_or_else(|| "unknown".to_string());
+    let runtime_source = if pkg.is_file() {
+        "runtime".to_string()
+    } else if cli_pkg.is_file() {
+        "source".to_string()
+    } else {
+        "unknown".to_string()
+    };
     Ok(AboutInfo {
         desktop_version: env!("CARGO_PKG_VERSION").to_string(),
         dsh_version,
-        runtime_source: "unknown".to_string(),
+        runtime_source,
         local_overlays: Vec::new(),
     })
 }
@@ -1438,97 +1450,103 @@ fn npm_command() -> &'static str {
 /// Download a DSH runtime to a staging directory using npm, then report conflicts
 /// between the target runtime and the current local overlays.
 #[tauri::command(rename = "analyze-runtime-update")]
-pub fn analyze_runtime_update(app: tauri::AppHandle, target_version: String) -> Result<UpdateAnalysis, String> {
-    if target_version.trim().is_empty() {
-        return Err("目标版本不能为空".to_string());
-    }
-    let data_dir = app.path().app_data_dir().map_err(|e| format!("获取应用数据目录失败: {e}"))?;
-    let updates_dir = data_dir.join("runtime-updates");
-    fs::create_dir_all(&updates_dir).map_err(|e| format!("创建更新目录失败: {e}"))?;
-    let staging = updates_dir.join(format!("staging-{target_version}"));
-
-    let package_json = staging.join("node_modules").join("@deepseek-ai").join("dsh").join("package.json");
-    if !package_json.is_file() {
-        if staging.exists() {
-            fs::remove_dir_all(&staging).map_err(|e| format!("清理旧 staging 失败: {e}"))?;
+pub async fn analyze_runtime_update(app: tauri::AppHandle, target_version: String) -> Result<UpdateAnalysis, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if target_version.trim().is_empty() {
+            return Err("目标版本不能为空".to_string());
         }
-        fs::create_dir_all(&staging).map_err(|e| format!("创建 staging 失败: {e}"))?;
-        let output = std::process::Command::new(npm_command())
-            .arg("install")
-            .arg("--prefix")
-            .arg(&staging)
-            .arg(format!("@deepseek-ai/dsh@{target_version}"))
-            .arg("--omit=dev")
-            .arg("--no-audit")
-            .arg("--no-fund")
-            .output()
-            .map_err(|e| format!("启动 npm 失败: {e}"))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("npm install 失败: {}", stderr.trim_end()));
+        let data_dir = app.path().app_data_dir().map_err(|e| format!("获取应用数据目录失败: {e}"))?;
+        let updates_dir = data_dir.join("runtime-updates");
+        fs::create_dir_all(&updates_dir).map_err(|e| format!("创建更新目录失败: {e}"))?;
+        let staging = updates_dir.join(format!("staging-{target_version}"));
+
+        let package_json = staging.join("node_modules").join("@deepseek-ai").join("dsh").join("package.json");
+        if !package_json.is_file() {
+            if staging.exists() {
+                fs::remove_dir_all(&staging).map_err(|e| format!("清理旧 staging 失败: {e}"))?;
+            }
+            fs::create_dir_all(&staging).map_err(|e| format!("创建 staging 失败: {e}"))?;
+            let output = std::process::Command::new(npm_command())
+                .arg("install")
+                .arg("--prefix")
+                .arg(&staging)
+                .arg(format!("@deepseek-ai/dsh@{target_version}"))
+                .arg("--omit=dev")
+                .arg("--no-audit")
+                .arg("--no-fund")
+                .arg("--fetch-timeout=60000")
+                .arg("--fetch-retries=1")
+                .output()
+                .map_err(|e| format!("启动 npm 失败: {e}"))?;
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                return Err(format!("npm install 失败: {}", stderr.trim_end()));
+            }
         }
-    }
 
-    // npm validates registry integrity during install; additionally verify the
-    // installed dsh version matches the requested target.
-    if package_json.is_file() {
-        let installed = read_package_version(&package_json).unwrap_or_else(|| "unknown".to_string());
-        if installed != target_version {
-            return Err(format!(
-                "目标版本 {} 校验失败：staging 中安装的是 {}",
-                target_version, installed
-            ));
+        // npm validates registry integrity during install; additionally verify the
+        // installed dsh version matches the requested target.
+        if package_json.is_file() {
+            let installed = read_package_version(&package_json).unwrap_or_else(|| "unknown".to_string());
+            if installed != target_version {
+                return Err(format!(
+                    "目标版本 {} 校验失败：staging 中安装的是 {}",
+                    target_version, installed
+                ));
+            }
         }
-    }
 
-    let harness_dir = crate::resolve_harness_dir(&app);
-    let manifest_path = harness_dir.join(".dsh-runtime-manifest.json");
-    let current_overlays = if manifest_path.is_file() {
-        let text = fs::read_to_string(&manifest_path).map_err(|e| format!("读取 manifest 失败: {e}"))?;
-        let value: Value = serde_json::from_str(&text).map_err(|e| format!("解析 manifest 失败: {e}"))?;
-        value.get("packages")
-            .and_then(Value::as_array)
-            .map(|items| items.iter().filter_map(|item| {
-                if item.get("source").and_then(Value::as_str) == Some("local-overlay") {
-                    item.get("name").and_then(Value::as_str).map(String::from)
-                } else {
-                    None
-                }
-            }).collect::<Vec<String>>())
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-
-    let mut conflicts = Vec::new();
-    for name in current_overlays {
-        let target_pkg = staging.join("node_modules").join(&name.replace('/', std::path::MAIN_SEPARATOR_STR)).join("package.json");
-        let target_ver = if target_pkg.is_file() {
-            read_package_version(&target_pkg).unwrap_or_else(|| "unknown".to_string())
+        let harness_dir = crate::resolve_harness_dir(&app);
+        let manifest_path = harness_dir.join(".dsh-runtime-manifest.json");
+        let current_overlays = if manifest_path.is_file() {
+            let text = fs::read_to_string(&manifest_path).map_err(|e| format!("读取 manifest 失败: {e}"))?;
+            let value: Value = serde_json::from_str(&text).map_err(|e| format!("解析 manifest 失败: {e}"))?;
+            value.get("packages")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(|item| {
+                    if item.get("source").and_then(Value::as_str) == Some("local-overlay") {
+                        item.get("name").and_then(Value::as_str).map(String::from)
+                    } else {
+                        None
+                    }
+                }).collect::<Vec<String>>())
+                .unwrap_or_default()
         } else {
-            "missing".to_string()
+            Vec::new()
         };
-        let current_ver = read_package_version(&harness_dir.join("node_modules").join(&name.replace('/', std::path::MAIN_SEPARATOR_STR)).join("package.json"))
-            .unwrap_or_else(|| "unknown".to_string());
-        if target_ver != current_ver {
-            conflicts.push(UpdateConflict {
-                package: name,
-                current_version: current_ver,
-                target_version: target_ver.clone(),
-                reason: if target_ver == "missing" {
-                    "target runtime does not ship this package".to_string()
-                } else {
-                    "local overlay differs from the new official package".to_string()
-                },
-            });
-        }
-    }
 
-    Ok(UpdateAnalysis {
-        target_version,
-        staging_path: staging.to_string_lossy().into_owned(),
-        conflicts,
+        let mut conflicts = Vec::new();
+        for name in current_overlays {
+            let target_pkg = staging.join("node_modules").join(&name.replace('/', std::path::MAIN_SEPARATOR_STR)).join("package.json");
+            let target_ver = if target_pkg.is_file() {
+                read_package_version(&target_pkg).unwrap_or_else(|| "unknown".to_string())
+            } else {
+                "missing".to_string()
+            };
+            let current_ver = read_package_version(&harness_dir.join("node_modules").join(&name.replace('/', std::path::MAIN_SEPARATOR_STR)).join("package.json"))
+                .unwrap_or_else(|| "unknown".to_string());
+            if target_ver != current_ver {
+                conflicts.push(UpdateConflict {
+                    package: name,
+                    current_version: current_ver,
+                    target_version: target_ver.clone(),
+                    reason: if target_ver == "missing" {
+                        "target runtime does not ship this package".to_string()
+                    } else {
+                        "local overlay differs from the new official package".to_string()
+                    },
+                });
+            }
+        }
+
+        Ok(UpdateAnalysis {
+            target_version,
+            staging_path: staging.to_string_lossy().into_owned(),
+            conflicts,
+        })
     })
+    .await
+    .map_err(|e| format!("分析任务执行失败: {e}"))?
 }
 
 /// Apply a non-overwrite runtime upgrade: backup current, install target runtime,

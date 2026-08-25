@@ -38,6 +38,14 @@
     "allow-read-workspace-tree",
     "allow-read-git-status",
     "allow-open-ide-window",
-    "allow-pick-workspace-folder"
+    "allow-pick-workspace-folder",
+    "allow-get-about-info",
+    "allow-backup-runtime",
+    "allow-analyze-runtime-update",
+    "allow-apply-runtime-update",
+    "allow-restore-latest-runtime-backup",
+    "allow-restore-runtime-backup",
+    "allow-apply-runtime-overwrite",
+    "allow-list-runtime-backups"
   ]
 }

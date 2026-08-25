@@ -14,7 +14,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ConversationTimelineSnapshot } from '@deepseek-ai/dsh-client-runtime/client'
-import { IconChevronDownOutline14 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconChevronDownOutline14, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { PendingSteeringBubble } from './MessageItem.tsx'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
@@ -34,6 +34,8 @@ interface ConversationJumpEntry {
   readonly preview: string
 }
 
+type JumpMark = 'mark' | 'star'
+
 function ConversationJumpRail({
   entries, activeSeq, listRef, loadHistoryUntil, t,
 }: {
@@ -44,6 +46,22 @@ function ConversationJumpRail({
   t: ChatViewSlotProps['t']
 }) {
   const [open, setOpen] = useState(false)
+  const [marks, setMarks] = useState<Record<number, JumpMark>>({})
+  const [menu, setMenu] = useState<{ x: number; y: number; seq: number } | null>(null)
+  const railRef = useRef<HTMLDivElement | null>(null)
+  const panelRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (open) return
+    const active = railRef.current?.querySelector<HTMLElement>('[data-active="true"]')
+    active?.scrollIntoView({ block: 'nearest' })
+  }, [activeSeq, open])
+
+  useEffect(() => {
+    if (!open) return
+    const active = panelRef.current?.querySelector<HTMLElement>('[data-active="true"]')
+    active?.scrollIntoView({ block: 'nearest' })
+  }, [activeSeq, open])
 
   const jumpTo = async (seq: number): Promise<void> => {
     const list = listRef.current
@@ -58,6 +76,30 @@ function ConversationJumpRail({
     }
     target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     setOpen(false)
+    setMenu(null)
+  }
+
+  const dashClass = (entry: { seq: number }, index: number): string | undefined => {
+    const active = entry.seq === activeSeq
+    const mark = marks[entry.seq]
+    const edge = index < 2 || index >= entries.length - 2
+    if (active) return `${css.jumpDash} ${css.jumpDashActive}`
+    if (mark === 'mark') return `${css.jumpDash} ${css.jumpDashMark}`
+    if (mark === 'star') return `${css.jumpDash} ${css.jumpDashStar}`
+    if (edge) return `${css.jumpDash} ${css.jumpDashFade}`
+    return css.jumpDash
+  }
+
+  const setMark = (seq: number, mark: JumpMark | null): void => {
+    setMarks((current) => {
+      if (mark === null) {
+        return Object.fromEntries(
+          Object.entries(current).filter(([key]) => key !== String(seq)),
+        )
+      }
+      return { ...current, [seq]: mark }
+    })
+    setMenu(null)
   }
 
   if (entries.length === 0) return null
@@ -68,40 +110,69 @@ function ConversationJumpRail({
       onMouseLeave={() => { setOpen(false) }}
     >
       {!open && (
-        <button
-          type="button"
-          className={css.jumpTrigger}
-          aria-label={t('chat.jump.open')}
-          onClick={() => { setOpen(true) }}
-        >
-          <span className={css.jumpTriggerDash} aria-hidden />
-          <span className={css.jumpTriggerDash} aria-hidden />
-          <span className={css.jumpTriggerDash} aria-hidden />
-        </button>
+        <div ref={railRef} className={css.jumpRail}>
+          {entries.map((entry, index) => (
+            <button
+              type="button"
+              key={entry.seq}
+              className={`${dashClass(entry, index) ?? ''} ${css.jumpDashCollapsed}`}
+              data-active={entry.seq === activeSeq ? 'true' : undefined}
+              aria-label={entry.preview || t('chat.jump.empty')}
+              aria-current={entry.seq === activeSeq ? 'true' : undefined}
+              onClick={() => { void jumpTo(entry.seq) }}
+            />
+          ))}
+        </div>
       )}
       {open && (
-        <div className={css.jumpPanel} role="dialog" aria-label={t('chat.jump.title')}>
-          {entries.map((entry, index) => {
-            const active = entry.seq === activeSeq
-            return (
-              <button
-                type="button"
-                key={entry.seq}
-                className={css.jumpRow}
-                data-active={active ? 'true' : undefined}
-                onClick={() => { void jumpTo(entry.seq) }}
-              >
-                <span className={css.jumpText}>
-                  {entry.turn === undefined ? `${index + 1}. ` : `#${entry.turn} `}{entry.preview || t('chat.jump.empty')}
-                </span>
-                <span
-                  className={`${css.jumpDash}${active ? ` ${css.jumpDashActive}` : ''}`}
-                  aria-hidden
-                />
-              </button>
-            )
-          })}
+        <div ref={panelRef} className={css.jumpPanel} role="dialog" aria-label={t('chat.jump.title')}>
+          {entries.map((entry, index) => (
+            <button
+              type="button"
+              key={entry.seq}
+              className={css.jumpRow}
+              data-active={entry.seq === activeSeq ? 'true' : undefined}
+              onClick={() => { void jumpTo(entry.seq) }}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                setMenu({ x: event.clientX, y: event.clientY, seq: entry.seq })
+              }}
+            >
+              <span className={css.jumpText}>
+                {entry.turn === undefined ? `${index + 1}. ` : `#${entry.turn} `}{entry.preview || t('chat.jump.empty')}
+              </span>
+              <span className={dashClass(entry, index)} aria-hidden />
+            </button>
+          ))}
         </div>
+      )}
+      {menu !== null && (
+        // Portaled Menu: a plain fixed child inside .jumpWindow would be
+        // positioned against its `transform` containing block and could land
+        // off-screen. Menu also handles outside-click/Escape and viewport
+        // clamping for us.
+        <Menu
+          open
+          portal
+          align="start"
+          side="bottom"
+          anchor={<span style={{ display: 'contents' }} />}
+          getAnchorRect={() => new DOMRect(menu.x, menu.y, 0, 0)}
+          items={[
+            { id: 'jump', label: '跳转' },
+            { id: 'mark', label: '标记' },
+            { id: 'star', label: '重点标记' },
+            { id: 'unmark', label: '取消标记' },
+          ]}
+          onSelect={(id) => {
+            setMenu(null)
+            if (id === 'jump') void jumpTo(menu.seq)
+            else if (id === 'mark') setMark(menu.seq, 'mark')
+            else if (id === 'star') setMark(menu.seq, 'star')
+            else setMark(menu.seq, null)
+          }}
+          onClose={() => { setMenu(null) }}
+        />
       )}
     </div>
   )

@@ -9,27 +9,14 @@
   align-items: flex-end;
 }
 
-.jumpTrigger {
+.jumpRail {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  width: 24px;
-  min-height: 46px;
-  padding: 8px 4px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--dsw-alias-button-floating-fill) 88%, transparent);
-  box-shadow: var(--dsw-shadow-lv2);
-  cursor: pointer;
-}
-
-.jumpTriggerDash {
-  display: block;
-  width: 10px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--dsw-alias-label-tertiary);
+  align-items: flex-end;
+  gap: 24px;
+  max-height: 170px;
+  overflow-y: auto;
+  padding: 4px 0;
 }
 
 .jumpPanel {
@@ -37,9 +24,9 @@
   flex-direction: column;
   gap: 4px;
   width: 280px;
-  max-height: 190px;
+  max-height: 210px;
   overflow-y: auto;
-  padding: 8px;
+  padding: 8px 0 8px 8px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 14px;
   background: var(--dsw-alias-bg-primary);
@@ -52,7 +39,7 @@
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  padding: 6px 8px;
+  padding: 6px 0 6px 8px;
   border: none;
   border-radius: 6px;
   background: transparent;
@@ -78,18 +65,52 @@
 }
 
 .jumpDash {
-  width: 14px;
-  height: 4px;
+  width: 10px;
+  height: 3px;
   flex: none;
   border: none;
   border-radius: 2px;
   background: var(--dsw-alias-label-tertiary);
+  transition: opacity 0.2s ease, width 0.2s ease, height 0.2s ease, background 0.2s ease;
+}
+
+.jumpDash:hover,
+.jumpDash:focus-visible {
+  background: var(--dsw-alias-label-secondary);
 }
 
 .jumpDashActive {
-  width: 22px;
-  height: 6px;
+  width: 16px;
+  height: 4px;
   background: var(--dsw-static-deepseek-500);
+}
+
+.jumpDashMark {
+  background: #f5a623;
+}
+
+.jumpDashStar {
+  background: #f759ab;
+}
+
+.jumpDashFade {
+  opacity: 0.35;
+}
+
+.jumpDashCollapsed {
+  width: 7px;
+  height: 2px;
+}
+
+.jumpDashCollapsed.jumpDashActive {
+  width: 12px;
+  height: 3px;
+}
+
+.jumpDashCollapsed.jumpDashMark,
+.jumpDashCollapsed.jumpDashStar {
+  width: 7px;
+  height: 2px;
 }
 
 @media (max-width: 700px) {
