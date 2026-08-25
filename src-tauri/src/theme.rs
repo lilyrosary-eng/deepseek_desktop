@@ -1189,8 +1189,8 @@ pub fn read_file_content(path: String) -> Result<String, String> {
     if !path_buf.is_file() {
         return Err(format!("不是文件: {}", path));
     }
-    fs::read_to_string(&path_buf)
-        .map_err(|e| format!("读取文件失败: {e}"))
+    let bytes = fs::read(&path_buf).map_err(|e| format!("读取文件失败: {e}"))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Write edited text back to a file.
@@ -1331,6 +1331,453 @@ pub async fn open_code_view(app: AppHandle, file_path: String, workspace_root: O
 
 
 #[derive(serde::Serialize)]
+pub struct AboutInfo {
+    desktop_version: String,
+    dsh_version: String,
+    runtime_source: String,
+    local_overlays: Vec<String>,
+}
+
+#[derive(serde::Serialize)]
+pub struct UpdateConflict {
+    package: String,
+    current_version: String,
+    target_version: String,
+    reason: String,
+}
+
+#[derive(serde::Serialize)]
+pub struct UpdateAnalysis {
+    target_version: String,
+    staging_path: String,
+    conflicts: Vec<UpdateConflict>,
+}
+
+fn read_package_version(path: &Path) -> Option<String> {
+    let text = fs::read_to_string(path).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    value.get("version").and_then(Value::as_str).map(String::from)
+}
+
+/// Report version and local-overlay facts for the About page.
+#[tauri::command(rename = "get-about-info")]
+pub fn get_about_info(app: tauri::AppHandle) -> Result<AboutInfo, String> {
+    let harness_dir = crate::resolve_harness_dir(&app);
+    let manifest_path = harness_dir.join(".dsh-runtime-manifest.json");
+    if manifest_path.is_file() {
+        let text = fs::read_to_string(&manifest_path).map_err(|e| format!("读取 manifest 失败: {e}"))?;
+        let value: Value = serde_json::from_str(&text).map_err(|e| format!("解析 manifest 失败: {e}"))?;
+        let desktop_version = value.get("desktopVersion")
+            .and_then(Value::as_str)
+            .unwrap_or(env!("CARGO_PKG_VERSION"))
+            .to_string();
+        let dsh_version = value.get("dshVersion")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown")
+            .to_string();
+        let runtime_source = value.get("runtimeSource")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown")
+            .to_string();
+        let local_overlays = value.get("packages")
+            .and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(|item| {
+                if item.get("source").and_then(Value::as_str) == Some("local-overlay") {
+                    item.get("name").and_then(Value::as_str).map(String::from)
+                } else {
+                    None
+                }
+            }).collect())
+            .unwrap_or_default();
+        return Ok(AboutInfo { desktop_version, dsh_version, runtime_source, local_overlays });
+    }
+    let pkg = harness_dir.join("node_modules").join("@deepseek-ai").join("dsh").join("package.json");
+    let dsh_version = read_package_version(&pkg).unwrap_or_else(|| "unknown".to_string());
+    Ok(AboutInfo {
+        desktop_version: env!("CARGO_PKG_VERSION").to_string(),
+        dsh_version,
+        runtime_source: "unknown".to_string(),
+        local_overlays: Vec::new(),
+    })
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| format!("创建备份目录失败: {e}"))?;
+    let entries = fs::read_dir(src).map_err(|e| format!("读取运行时目录失败: {e}"))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let target = dst.join(entry.file_name());
+        if path.is_dir() {
+            copy_dir_recursive(&path, &target)?;
+        } else if path.is_file() {
+            fs::copy(&path, &target).map_err(|e| format!("复制 {} 失败: {e}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Backup the current bundled Harness runtime to the app data directory.
+#[tauri::command(rename = "backup-runtime")]
+pub fn backup_runtime(app: tauri::AppHandle) -> Result<String, String> {
+    let harness_dir = crate::resolve_harness_dir(&app);
+    let data_dir = app.path().app_data_dir().map_err(|e| format!("获取应用数据目录失败: {e}"))?;
+    let backup_root = data_dir.join("runtime-backups");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
+    let dest = backup_root.join(stamp);
+    copy_dir_recursive(&harness_dir, &dest)?;
+    Ok(dest.to_string_lossy().into_owned())
+}
+
+fn npm_command() -> &'static str {
+    if cfg!(windows) { "npm.cmd" } else { "npm" }
+}
+
+/// Download a DSH runtime to a staging directory using npm, then report conflicts
+/// between the target runtime and the current local overlays.
+#[tauri::command(rename = "analyze-runtime-update")]
+pub fn analyze_runtime_update(app: tauri::AppHandle, target_version: String) -> Result<UpdateAnalysis, String> {
+    if target_version.trim().is_empty() {
+        return Err("目标版本不能为空".to_string());
+    }
+    let data_dir = app.path().app_data_dir().map_err(|e| format!("获取应用数据目录失败: {e}"))?;
+    let updates_dir = data_dir.join("runtime-updates");
+    fs::create_dir_all(&updates_dir).map_err(|e| format!("创建更新目录失败: {e}"))?;
+    let staging = updates_dir.join(format!("staging-{target_version}"));
+
+    let package_json = staging.join("node_modules").join("@deepseek-ai").join("dsh").join("package.json");
+    if !package_json.is_file() {
+        if staging.exists() {
+            fs::remove_dir_all(&staging).map_err(|e| format!("清理旧 staging 失败: {e}"))?;
+        }
+        fs::create_dir_all(&staging).map_err(|e| format!("创建 staging 失败: {e}"))?;
+        let output = std::process::Command::new(npm_command())
+            .arg("install")
+            .arg("--prefix")
+            .arg(&staging)
+            .arg(format!("@deepseek-ai/dsh@{target_version}"))
+            .arg("--omit=dev")
+            .arg("--no-audit")
+            .arg("--no-fund")
+            .output()
+            .map_err(|e| format!("启动 npm 失败: {e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("npm install 失败: {}", stderr.trim_end()));
+        }
+    }
+
+    // npm validates registry integrity during install; additionally verify the
+    // installed dsh version matches the requested target.
+    if package_json.is_file() {
+        let installed = read_package_version(&package_json).unwrap_or_else(|| "unknown".to_string());
+        if installed != target_version {
+            return Err(format!(
+                "目标版本 {} 校验失败：staging 中安装的是 {}",
+                target_version, installed
+            ));
+        }
+    }
+
+    let harness_dir = crate::resolve_harness_dir(&app);
+    let manifest_path = harness_dir.join(".dsh-runtime-manifest.json");
+    let current_overlays = if manifest_path.is_file() {
+        let text = fs::read_to_string(&manifest_path).map_err(|e| format!("读取 manifest 失败: {e}"))?;
+        let value: Value = serde_json::from_str(&text).map_err(|e| format!("解析 manifest 失败: {e}"))?;
+        value.get("packages")
+            .and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(|item| {
+                if item.get("source").and_then(Value::as_str) == Some("local-overlay") {
+                    item.get("name").and_then(Value::as_str).map(String::from)
+                } else {
+                    None
+                }
+            }).collect::<Vec<String>>())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    let mut conflicts = Vec::new();
+    for name in current_overlays {
+        let target_pkg = staging.join("node_modules").join(&name.replace('/', std::path::MAIN_SEPARATOR_STR)).join("package.json");
+        let target_ver = if target_pkg.is_file() {
+            read_package_version(&target_pkg).unwrap_or_else(|| "unknown".to_string())
+        } else {
+            "missing".to_string()
+        };
+        let current_ver = read_package_version(&harness_dir.join("node_modules").join(&name.replace('/', std::path::MAIN_SEPARATOR_STR)).join("package.json"))
+            .unwrap_or_else(|| "unknown".to_string());
+        if target_ver != current_ver {
+            conflicts.push(UpdateConflict {
+                package: name,
+                current_version: current_ver,
+                target_version: target_ver.clone(),
+                reason: if target_ver == "missing" {
+                    "target runtime does not ship this package".to_string()
+                } else {
+                    "local overlay differs from the new official package".to_string()
+                },
+            });
+        }
+    }
+
+    Ok(UpdateAnalysis {
+        target_version,
+        staging_path: staging.to_string_lossy().into_owned(),
+        conflicts,
+    })
+}
+
+/// Apply a non-overwrite runtime upgrade: backup current, install target runtime,
+/// keep local overlay packages from the current runtime, replace, and restart.
+#[tauri::command(rename = "apply-runtime-update")]
+pub fn apply_runtime_update(app: tauri::AppHandle, target_version: String) -> Result<String, String> {
+    let harness_dir = crate::resolve_harness_dir(&app);
+    let manifest_path = harness_dir.join(".dsh-runtime-manifest.json");
+    if !manifest_path.is_file() {
+        return Err("当前是源码开发运行时，不能直接替换；请先运行 prepare-harness-runtime.ps1 生成打包运行时。".to_string());
+    }
+    let data_dir = app.path().app_data_dir().map_err(|e| format!("获取应用数据目录失败: {e}"))?;
+    let updates_dir = data_dir.join("runtime-updates");
+    let staging = updates_dir.join(format!("staging-{target_version}"));
+    if !staging.join("node_modules").join("@deepseek-ai").join("dsh").join("package.json").is_file() {
+        return Err("目标运行时尚未下载，请先点击“分析升级”。".to_string());
+    }
+
+    // Stop Harness so files are not locked.
+    if let Some(mut child) = app.state::<crate::HarnessState>().child.lock().unwrap().take() {
+        crate::harness::kill_process_tree(&mut child);
+    }
+
+    // Backup current runtime.
+    let backup_root = data_dir.join("runtime-backups");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
+    let backup_dir = backup_root.join(&stamp);
+    copy_dir_recursive(&harness_dir, &backup_dir)?;
+
+    // Build new runtime directory preserving local overlays.
+    let new_dir = updates_dir.join(format!("runtime-{target_version}-new"));
+    if new_dir.exists() {
+        fs::remove_dir_all(&new_dir).map_err(|e| format!("清理新运行时目录失败: {e}"))?;
+    }
+    copy_dir_recursive(&staging, &new_dir)?;
+
+    let manifest_text = fs::read_to_string(&manifest_path).map_err(|e| format!("读取 manifest 失败: {e}"))?;
+    let manifest_value: Value = serde_json::from_str(&manifest_text).map_err(|e| format!("解析 manifest 失败: {e}"))?;
+    let overlays = manifest_value.get("packages")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for item in &overlays {
+        if item.get("source").and_then(Value::as_str) != Some("local-overlay") { continue; }
+        let Some(name) = item.get("name").and_then(Value::as_str) else { continue };
+        let rel = name.replace('/', std::path::MAIN_SEPARATOR_STR);
+        let src_pkg = harness_dir.join("node_modules").join(&rel);
+        let dst_pkg = new_dir.join("node_modules").join(&rel);
+        if src_pkg.is_dir() {
+            if dst_pkg.exists() {
+                fs::remove_dir_all(&dst_pkg).map_err(|e| format!("清理目标覆盖包失败: {e}"))?;
+            }
+            copy_dir_recursive(&src_pkg, &dst_pkg)?;
+        }
+    }
+
+    // Write the new manifest.
+    let new_manifest = serde_json::json!({
+        "schemaVersion": 1,
+        "desktopVersion": manifest_value.get("desktopVersion").cloned().unwrap_or(Value::String(env!("CARGO_PKG_VERSION").to_string())),
+        "dshVersion": target_version,
+        "buildId": stamp,
+        "createdAt": chrono_now_iso(),
+        "runtimeSource": "mixed",
+        "packages": overlays,
+    });
+    fs::write(new_dir.join(".dsh-runtime-manifest.json"), serde_json::to_string_pretty(&new_manifest).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("写入新 manifest 失败: {e}"))?;
+
+    // Replace the current runtime.
+    let parent = harness_dir.parent().ok_or_else(|| "无法定位运行时父目录".to_string())?;
+    let old_dir = parent.join(format!(".dsh-runtime-old-{stamp}"));
+    fs::rename(&harness_dir, &old_dir).map_err(|e| format!("移动旧运行时失败: {e}"))?;
+    fs::rename(&new_dir, &harness_dir).map_err(|e| format!("移动新运行时失败: {e}"))?;
+
+    // Verify the new runtime boots; roll back on failure.
+    if let Err(error) = restart_harness_sync(&app) {
+        let _ = fs::remove_dir_all(&harness_dir);
+        fs::rename(&old_dir, &harness_dir).map_err(|re| format!("升级失败且回滚失败: {error}; {re}"))?;
+        let _ = restart_harness_sync(&app);
+        return Err(format!("升级失败，已自动回滚: {error}"));
+    }
+    let _ = fs::remove_dir_all(&old_dir);
+
+    Ok(format!("升级完成，已备份至 {}", backup_dir.to_string_lossy()))
+}
+
+fn latest_backup_dir(root: &Path) -> Option<PathBuf> {
+    let entries = fs::read_dir(root).ok()?;
+    let mut dirs: Vec<_> = entries.flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.path())
+        .collect();
+    dirs.sort_by(|a, b| b.file_name().cmp(&a.file_name()));
+    dirs.into_iter().next()
+}
+
+/// List existing runtime backups (newest first).
+#[tauri::command(rename = "list-runtime-backups")]
+pub fn list_runtime_backups(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    let data_dir = app.path().app_data_dir().map_err(|e| format!("获取应用数据目录失败: {e}"))?;
+    let backup_root = data_dir.join("runtime-backups");
+    if !backup_root.is_dir() {
+        return Ok(Vec::new());
+    }
+    let entries = fs::read_dir(&backup_root).map_err(|e| format!("读取备份目录失败: {e}"))?;
+    let mut paths: Vec<_> = entries.flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.path().to_string_lossy().into_owned())
+        .collect();
+    paths.sort_by(|a, b| b.cmp(a));
+    Ok(paths)
+}
+
+fn restore_backup(app: &tauri::AppHandle, backup_dir: &Path) -> Result<String, String> {
+    let harness_dir = crate::resolve_harness_dir(app);
+    if !harness_dir.join(".dsh-runtime-manifest.json").is_file() {
+        return Err("当前是源码开发运行时，不能恢复备份。".to_string());
+    }
+    if !backup_dir.is_dir() {
+        return Err(format!("备份目录不存在: {}", backup_dir.to_string_lossy()));
+    }
+    if let Some(mut child) = app.state::<crate::HarnessState>().child.lock().unwrap().take() {
+        crate::harness::kill_process_tree(&mut child);
+    }
+    let parent = harness_dir.parent().ok_or_else(|| "无法定位运行时父目录".to_string())?;
+    let stamp = backup_dir.file_name().and_then(|v| v.to_str()).unwrap_or("unknown").to_string();
+    let old_dir = parent.join(format!(".dsh-runtime-old-{stamp}"));
+    fs::rename(&harness_dir, &old_dir).map_err(|e| format!("移动当前运行时失败: {e}"))?;
+    copy_dir_recursive(backup_dir, &harness_dir)?;
+    let _ = fs::remove_dir_all(&old_dir);
+    restart_harness_cmd(app.clone())?;
+    Ok(format!("已从 {} 恢复", backup_dir.to_string_lossy()))
+}
+
+/// Restore a specific runtime backup by path and restart Harness.
+#[tauri::command(rename = "restore-runtime-backup")]
+pub fn restore_runtime_backup(app: tauri::AppHandle, backup_path: String) -> Result<String, String> {
+    restore_backup(&app, Path::new(&backup_path))
+}
+
+/// Restore the most recent runtime backup and restart Harness.
+#[tauri::command(rename = "restore-latest-runtime-backup")]
+pub fn restore_latest_runtime_backup(app: tauri::AppHandle) -> Result<String, String> {
+    let data_dir = app.path().app_data_dir().map_err(|e| format!("获取应用数据目录失败: {e}"))?;
+    let backup_root = data_dir.join("runtime-backups");
+    let backup_dir = latest_backup_dir(&backup_root).ok_or_else(|| "没有可用的运行时备份。".to_string())?;
+    restore_backup(&app, &backup_dir)
+}
+
+/// Apply an overwrite runtime upgrade: backup current, install target runtime,
+/// overwrite every package (including local overlays), replace, and restart.
+#[tauri::command(rename = "apply-runtime-overwrite")]
+pub fn apply_runtime_overwrite(app: tauri::AppHandle, target_version: String, selected_packages: Vec<String>) -> Result<String, String> {
+    let harness_dir = crate::resolve_harness_dir(&app);
+    if !harness_dir.join(".dsh-runtime-manifest.json").is_file() {
+        return Err("当前是源码开发运行时，不能直接替换；请先运行 prepare-harness-runtime.ps1 生成打包运行时。".to_string());
+    }
+    let data_dir = app.path().app_data_dir().map_err(|e| format!("获取应用数据目录失败: {e}"))?;
+    let updates_dir = data_dir.join("runtime-updates");
+    let staging = updates_dir.join(format!("staging-{target_version}"));
+    if !staging.join("node_modules").join("@deepseek-ai").join("dsh").join("package.json").is_file() {
+        return Err("目标运行时尚未下载，请先点击“分析升级”。".to_string());
+    }
+
+    if let Some(mut child) = app.state::<crate::HarnessState>().child.lock().unwrap().take() {
+        crate::harness::kill_process_tree(&mut child);
+    }
+
+    let backup_root = data_dir.join("runtime-backups");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
+    let backup_dir = backup_root.join(&stamp);
+    copy_dir_recursive(&harness_dir, &backup_dir)?;
+
+    let new_dir = updates_dir.join(format!("runtime-{target_version}-overwrite-new"));
+    if new_dir.exists() {
+        fs::remove_dir_all(&new_dir).map_err(|e| format!("清理新运行时目录失败: {e}"))?;
+    }
+    copy_dir_recursive(&staging, &new_dir)?;
+
+    // Read current local overlays and preserve those the user did not select.
+    let manifest_path = harness_dir.join(".dsh-runtime-manifest.json");
+    let manifest_value: Value = serde_json::from_str(&fs::read_to_string(&manifest_path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let overlays = manifest_value.get("packages")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let selected_set: std::collections::HashSet<String> = selected_packages.into_iter().collect();
+    let mut preserved = Vec::new();
+    for item in &overlays {
+        if item.get("source").and_then(Value::as_str) != Some("local-overlay") { continue; }
+        let Some(name) = item.get("name").and_then(Value::as_str) else { continue };
+        if selected_set.contains(name) { continue; }
+        let rel = name.replace('/', std::path::MAIN_SEPARATOR_STR);
+        let src_pkg = harness_dir.join("node_modules").join(&rel);
+        let dst_pkg = new_dir.join("node_modules").join(&rel);
+        if src_pkg.is_dir() {
+            if dst_pkg.exists() {
+                fs::remove_dir_all(&dst_pkg).map_err(|e| format!("清理目标覆盖包失败: {e}"))?;
+            }
+            copy_dir_recursive(&src_pkg, &dst_pkg)?;
+        }
+        preserved.push(item.clone());
+    }
+
+    let new_manifest = serde_json::json!({
+        "schemaVersion": 1,
+        "desktopVersion": env!("CARGO_PKG_VERSION"),
+        "dshVersion": target_version,
+        "buildId": stamp,
+        "createdAt": chrono_now_iso(),
+        "runtimeSource": if preserved.is_empty() { "published" } else { "mixed" },
+        "packages": preserved,
+    });
+    fs::write(new_dir.join(".dsh-runtime-manifest.json"), serde_json::to_string_pretty(&new_manifest).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("写入新 manifest 失败: {e}"))?;
+
+    let parent = harness_dir.parent().ok_or_else(|| "无法定位运行时父目录".to_string())?;
+    let old_dir = parent.join(format!(".dsh-runtime-old-{stamp}"));
+    fs::rename(&harness_dir, &old_dir).map_err(|e| format!("移动旧运行时失败: {e}"))?;
+    fs::rename(&new_dir, &harness_dir).map_err(|e| format!("移动新运行时失败: {e}"))?;
+
+    // Verify the new runtime boots; roll back on failure.
+    if let Err(error) = restart_harness_sync(&app) {
+        let _ = fs::remove_dir_all(&harness_dir);
+        fs::rename(&old_dir, &harness_dir).map_err(|re| format!("覆盖升级失败且回滚失败: {error}; {re}"))?;
+        let _ = restart_harness_sync(&app);
+        return Err(format!("覆盖升级失败，已自动回滚: {error}"));
+    }
+    let _ = fs::remove_dir_all(&old_dir);
+
+    Ok(format!("覆盖升级完成，已备份至 {}", backup_dir.to_string_lossy()))
+}
+
+fn chrono_now_iso() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    format!("{secs}")
+}
+
+#[derive(serde::Serialize)]
 pub struct WorkspaceEntry { name: String, path: String, kind: String, children: Vec<WorkspaceEntry> }
 
 fn build_workspace_tree(dir: &Path, depth: usize) -> WorkspaceEntry {
@@ -1374,6 +1821,34 @@ pub async fn open_ide_window(app: AppHandle, workspace_root: Option<String>) -> 
         .title("IDE").inner_size(1200.0, 800.0).center().build()
         .map_err(|e| format!("创建 IDE 窗口失败: {e}"))?;
     Ok(())
+}
+
+/// Synchronously restart Harness and wait for the port, so upgrade commands can
+/// verify the new runtime boots and roll back on failure.
+fn restart_harness_sync(app: &tauri::AppHandle) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+
+    let harness_dir = crate::resolve_harness_dir(app);
+    let port = *app.state::<crate::HarnessState>().port.lock().unwrap();
+    let port = port.unwrap_or(crate::DEFAULT_HARNESS_PORT);
+    let harness_addr = format!("127.0.0.1:{port}");
+    let log_dir = app.path().app_log_dir().map_err(|e| format!("获取日志目录失败: {e}"))?;
+    fs::create_dir_all(&log_dir).map_err(|e| format!("创建日志目录失败: {e}"))?;
+    let log_path = log_dir.join("harness.log");
+    let log = crate::harness::open_log_file(&log_path).map_err(|e| format!("打开日志失败: {e}"))?;
+    let child = crate::harness::spawn_harness(&harness_dir, port, log).map_err(|e| format!("启动 Harness 失败: {e}"))?;
+    *app.state::<crate::HarnessState>().child.lock().unwrap() = Some(child);
+
+    if crate::harness::wait_for_port(&harness_addr, crate::STARTUP_TIMEOUT, crate::POLL_INTERVAL) {
+        app.state::<crate::HarnessState>().status.store(crate::harness::HarnessStatus::Ready as u8, Ordering::SeqCst);
+        Ok(())
+    } else {
+        if let Some(mut child) = app.state::<crate::HarnessState>().child.lock().unwrap().take() {
+            crate::harness::kill_process_tree(&mut child);
+        }
+        app.state::<crate::HarnessState>().status.store(crate::harness::HarnessStatus::Failed as u8, Ordering::SeqCst);
+        Err("Harness 启动超时".to_string())
+    }
 }
 
 /// A small self-test used by `cargo test`.

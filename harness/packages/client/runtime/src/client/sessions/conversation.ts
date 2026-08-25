@@ -447,6 +447,8 @@ export interface ConversationSnapshot {
   pending: readonly PendingInteraction[]
   /** Authoritative transient inbox snapshot, including queued and steering placements. */
   queue: readonly QueuedMessage[]
+  /** Full-session lightweight user-message index; message bodies remain paged. */
+  readonly historyIndex?: readonly { readonly seq: number; readonly turn?: number; readonly preview: string; readonly time: number }[]
   running: boolean
   /**
    * Catalog-discovered continuation address. Its parent availability controls

@@ -56,6 +56,14 @@ declare module '@deepseek-ai/dsh-llm' {
   }
 }
 
+/** Lightweight conversation navigation entry; full message bodies remain in session.history. */
+export interface SessionHistoryIndexEntry {
+  seq: number
+  turn?: number
+  preview: string
+  time: number
+}
+
 /**
  * One history page entry: the raw event plus the optional host-computed render
  * intent (same semantics as the mux frame's `view` slot — a pagination-time
@@ -260,6 +268,9 @@ export interface SessionsApi {
    */
   create(request: RpcRequest<{ workspaceId?: WorkspaceId; cwd?: string; sessionId?: SessionId; agentPreset?: string }>):
   Promise<RpcResponse<{ sessionId: SessionId; agentPreset?: string }>>
+
+  historyIndex(request: RpcRequest<{ sessionId: SessionId }>):
+  Promise<RpcResponse<{ items: SessionHistoryIndexEntry[] }>>
 
   /**
    * Reads a window of history events; page boundaries align to append-origin message

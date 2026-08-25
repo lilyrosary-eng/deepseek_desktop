@@ -1,17 +1,22 @@
-.jumpRail {
+.jumpWindow {
   position: fixed;
   z-index: 12;
   right: 12px;
   top: 50%;
   transform: translateY(-50%);
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-end;
 }
 
 .jumpTrigger {
-  width: 22px;
-  min-height: 54px;
-  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 24px;
+  min-height: 46px;
+  padding: 8px 4px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 14px;
   background: color-mix(in srgb, var(--dsw-alias-button-floating-fill) 88%, transparent);
@@ -19,112 +24,80 @@
   cursor: pointer;
 }
 
-.jumpDots {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-}
-
-.jumpDot,
-.jumpItemDot {
+.jumpTriggerDash {
   display: block;
-  width: 5px;
-  height: 5px;
-  flex: none;
-  border-radius: 50%;
+  width: 10px;
+  height: 3px;
+  border-radius: 2px;
   background: var(--dsw-alias-label-tertiary);
 }
 
-.jumpTrigger:hover,
-.jumpTrigger:focus-visible {
-  border-color: var(--dsw-alias-label-secondary);
-  background: var(--dsw-alias-button-floating-hover);
-  outline: none;
-}
-
 .jumpPanel {
-  position: absolute;
-  right: 32px;
-  top: 50%;
-  width: min(320px, 42vw);
-  max-height: min(60vh, 520px);
-  transform: translateY(-50%);
-  overflow: hidden;
-  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 280px;
+  max-height: 190px;
+  overflow-y: auto;
+  padding: 8px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 14px;
   background: var(--dsw-alias-bg-primary);
   box-shadow: var(--dsw-shadow-lv3);
 }
 
-.jumpTitle {
-  padding: 2px 8px 8px;
-  color: var(--dsw-alias-label-secondary);
-  font: var(--dsw-font-s-strong-13);
-}
-
-.jumpList {
+.jumpRow {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: calc(min(60vh, 520px) - 44px);
-  overflow-y: auto;
-}
-
-.jumpItem {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   width: 100%;
-  padding: 8px;
+  padding: 6px 8px;
   border: none;
-  border-radius: 9px;
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-primary);
   text-align: left;
   cursor: pointer;
 }
 
-.jumpItem:hover,
-.jumpItem:focus-visible {
+.jumpRow:hover,
+.jumpRow:focus-visible {
   background: var(--dsw-alias-interactive-bg-hover);
   outline: none;
 }
 
-.jumpItemDot {
-  margin-top: 5px;
+.jumpText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.jumpDash {
+  width: 14px;
+  height: 4px;
+  flex: none;
+  border: none;
+  border-radius: 2px;
+  background: var(--dsw-alias-label-tertiary);
+}
+
+.jumpDashActive {
+  width: 22px;
+  height: 6px;
   background: var(--dsw-static-deepseek-500);
 }
 
-.jumpItemBody {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.jumpItemLabel {
-  color: var(--dsw-alias-label-secondary);
-  font: var(--dsw-font-s-strong-12);
-}
-
-.jumpItemPreview {
-  overflow: hidden;
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 @media (max-width: 700px) {
-  .jumpRail {
+  .jumpWindow {
     right: 6px;
   }
   .jumpPanel {
-    right: 28px;
-    width: min(280px, calc(100vw - 52px));
+    width: 220px;
   }
 }
 

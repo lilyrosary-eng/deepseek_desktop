@@ -41,7 +41,7 @@ import type {
   ModelCatalogFailure, ModelProviderGroup,
   ModelReasoning, MuxFrame, PromptContentPart, QuestionResponsePayload, SessionListMetadata, SessionProjectionsBlock, SessionSearchItem,
   QueuedInboxItem, SessionSummary, SettingsNamespaceView, SubagentAddress, JobView, ToolEventView,
-  WorkspaceId, WorkspaceView,
+  SessionHistoryIndexEntry, WorkspaceId, WorkspaceView,
 } from './api/index.ts'
 import {
   DEFAULT_SESSION_LOG_COMPRESSION_LEVEL,
@@ -826,6 +826,30 @@ function backscanArgs(events: readonly SessionEvent[], callId: string): { name: 
 }
 
 /** Render one detached history page through the same presenter path as ordinary history. */
+function historyIndexOf(events: readonly SessionEvent[]): SessionHistoryIndexEntry[] {
+  const items: SessionHistoryIndexEntry[] = []
+  let currentTurn: number | undefined
+  for (const event of events) {
+    if (event.type === 'turn/start') currentTurn = event.data.turn
+    if (event.type !== 'user/message') continue
+    const message = event.data
+    const text = message.content
+      .filter((block): block is Extract<ContentBlock, { type: 'text' }> => block.type === 'text')
+      .map(block => block.text)
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (text.length === 0) continue
+    items.push({
+      seq: event.seq,
+      ...currentTurn === undefined ? {} : { turn: currentTurn },
+      preview: truncateUnicodeCodePoints(text, 120),
+      time: event.time,
+    })
+  }
+  return items
+}
+
 function historyPage(
   ctx: Context,
   events: readonly SessionEvent[],
@@ -2261,6 +2285,24 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         const created = ctx.agents.get(sessionId)
         const createdPreset = created === undefined ? undefined : resolveSessionPreset(created.session)
         return ok(request, { sessionId, ...createdPreset === undefined ? {} : { agentPreset: createdPreset } })
+      },
+
+      async historyIndex(request) {
+        const { sessionId } = request.payload
+        try {
+          const source = await historySourceFor(sessionId)
+          const events = source.kind === 'detached' ? source.events : [...source.session.events]
+          return ok(request, { items: historyIndexOf(events) })
+        } catch (error: unknown) {
+          if (error instanceof SessionNotFound) {
+            return err(request, { code: 'session-not-found', message: error.message, details: { sessionId } })
+          }
+          return err(request, {
+            code: 'internal',
+            message: `history index unavailable for session "${sessionId}": ${String(error)}`,
+            details: {},
+          })
+        }
       },
 
       async history(request) {

@@ -43,6 +43,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       className={css.flowItem}
       data-chat-anchor-key={routedNode.key}
       data-chat-flow-key={routedNode.key}
+      data-chat-flow-seq={String(routedNode.anchorSeq)}
       data-chat-flow-kind={routedNode.kind}
     >
       {renderSlot('conversation.chat.node', routedOwner, {

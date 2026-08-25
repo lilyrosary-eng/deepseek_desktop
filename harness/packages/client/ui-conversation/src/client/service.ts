@@ -56,6 +56,8 @@ export interface IConversation {
    * @returns completion of the page pull.
    */
   loadOlder(): Promise<void>
+  /** Load history pages until the given user-message seq is inside the window. */
+  loadHistoryUntil(seq: number): Promise<void>
 }
 
 /** Create one browser-only draft descriptor; only its id enters input state. */
@@ -285,6 +287,11 @@ export class ConversationController extends Service implements IConversation {
   /** Pull one older history page for the scoped Session. */
   async loadOlder(): Promise<void> {
     await this.scopedSession('loadOlder').loadOlder()
+  }
+
+  /** Load history pages until the given user-message seq is inside the window. */
+  async loadHistoryUntil(seq: number): Promise<void> {
+    await this.scopedSession('loadHistoryUntil').loadHistoryUntil(seq)
   }
 
   /** Resolve the caller scope's session face or throw on root contexts. */

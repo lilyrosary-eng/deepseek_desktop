@@ -11,6 +11,18 @@ export type PluginsSettingsLocaleKey =
   | 'webSearchTitle' | 'webSearchDescription'
   | 'webSearchApiKey' | 'webSearchApiKeyHint' | 'webSearchApiKeySet' | 'webSearchApiKeyUnset'
   | 'webSearchBaseUrl' | 'webSearchBaseUrlHint' | 'webSearchMaxUses' | 'webSearchMaxUsesHint'
+  | 'about.tab' | 'about.dshVersion' | 'about.latestVersion' | 'about.unknown'
+  | 'about.upToDate' | 'about.updateAvailable' | 'about.checkFailed' | 'about.checking'
+  | 'about.check' | 'about.releaseNotes' | 'about.updateComingSoon'
+  | 'about.desktopVersion' | 'about.runtimeSource' | 'about.localOverlays' | 'about.none'
+  | 'about.backup' | 'about.backingUp' | 'about.backupDone' | 'about.backupFailed' | 'about.backupUnavailable'
+  | 'about.analyze' | 'about.analyzing' | 'about.analysisFailed' | 'about.noConflicts'
+  | 'about.conflictsTitle' | 'about.conflictDetail'
+  | 'about.apply' | 'about.applying' | 'about.applyFailed'
+  | 'about.overwrite' | 'about.overwriting' | 'about.overwriteFailed'
+  | 'about.restore' | 'about.restoring' | 'about.restoreFailed'
+  | 'about.overwritePackage' | 'about.backups' | 'about.restoreBackup'
+  | 'about.handoff' | 'about.handoffRunning' | 'about.handoffFailed'
 
 /** English copy. */
 export const en: Record<PluginsSettingsLocaleKey, string> = {
@@ -51,6 +63,47 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   webSearchBaseUrlHint: 'Leave blank to use the provider default.',
   webSearchMaxUses: 'Max searches per request',
   webSearchMaxUsesHint: 'How many times one request may search before it must answer.',
+  'about.tab': 'About',
+  'about.dshVersion': 'Current DSH version',
+  'about.latestVersion': 'Latest DSH version',
+  'about.unknown': 'Unknown',
+  'about.upToDate': 'You are up to date.',
+  'about.updateAvailable': 'A newer version is available.',
+  'about.checkFailed': 'Unable to check for updates.',
+  'about.checking': 'Checking…',
+  'about.check': 'Check for updates',
+  'about.releaseNotes': 'Release notes',
+  'about.updateComingSoon': 'Safe non-overwrite upgrades will be added in a later stage.',
+  'about.desktopVersion': 'Desktop version',
+  'about.runtimeSource': 'Runtime source',
+  'about.localOverlays': 'Local overlays',
+  'about.none': 'None',
+  'about.backup': 'Back up current runtime',
+  'about.backingUp': 'Backing up…',
+  'about.backupDone': 'Backup created: {path}',
+  'about.backupFailed': 'Backup failed: {message}',
+  'about.backupUnavailable': 'Backup is available only in the desktop app.',
+  'about.analyze': 'Analyze upgrade',
+  'about.analyzing': 'Analyzing…',
+  'about.analysisFailed': 'Analysis failed: {message}',
+  'about.noConflicts': 'No conflicts with local overlays.',
+  'about.conflictsTitle': '{count} potential conflicts with local overlays:',
+  'about.conflictDetail': 'current {current} → target {target} ({reason})',
+  'about.apply': 'Apply non-overwrite upgrade',
+  'about.applying': 'Applying…',
+  'about.applyFailed': 'Upgrade failed: {message}',
+  'about.overwrite': 'Overwrite upgrade',
+  'about.overwriting': 'Overwriting…',
+  'about.overwriteFailed': 'Overwrite upgrade failed: {message}',
+  'about.restore': 'Restore latest backup',
+  'about.restoring': 'Restoring…',
+  'about.restoreFailed': 'Restore failed: {message}',
+  'about.overwritePackage': 'Overwrite {package}',
+  'about.backups': 'Runtime backups',
+  'about.restoreBackup': 'Restore',
+  'about.handoff': 'Hand off to AI',
+  'about.handoffRunning': 'Handing off…',
+  'about.handoffFailed': 'Handoff failed: {message}',
 }
 
 /** Simplified Chinese copy. */
@@ -92,4 +145,45 @@ export const zh: Record<PluginsSettingsLocaleKey, string> = {
   webSearchBaseUrlHint: '留空则使用提供方默认地址。',
   webSearchMaxUses: '单次请求最多搜索次数',
   webSearchMaxUsesHint: '一次请求在必须作答前最多可以搜索多少次。',
+  'about.tab': '关于',
+  'about.dshVersion': '当前 DSH 版本',
+  'about.latestVersion': '最新 DSH 版本',
+  'about.unknown': '未知',
+  'about.upToDate': '当前已是最新版本。',
+  'about.updateAvailable': '发现新版本。',
+  'about.checkFailed': '无法检查更新。',
+  'about.checking': '检查中…',
+  'about.check': '检查更新',
+  'about.releaseNotes': '发布说明',
+  'about.updateComingSoon': '安全的非覆盖升级将在后续阶段加入。',
+  'about.desktopVersion': '桌面版本',
+  'about.runtimeSource': '运行时来源',
+  'about.localOverlays': '本地覆盖',
+  'about.none': '无',
+  'about.backup': '备份当前运行时',
+  'about.backingUp': '备份中…',
+  'about.backupDone': '备份已创建：{path}',
+  'about.backupFailed': '备份失败：{message}',
+  'about.backupUnavailable': '备份仅在桌面应用内可用。',
+  'about.analyze': '分析升级',
+  'about.analyzing': '分析中…',
+  'about.analysisFailed': '分析失败：{message}',
+  'about.noConflicts': '与本地覆盖无冲突。',
+  'about.conflictsTitle': '检测到 {count} 个与本地覆盖的潜在冲突：',
+  'about.conflictDetail': '当前 {current} → 目标 {target}（{reason}）',
+  'about.apply': '非覆盖升级',
+  'about.applying': '升级中…',
+  'about.applyFailed': '升级失败：{message}',
+  'about.overwrite': '覆盖升级',
+  'about.overwriting': '覆盖升级中…',
+  'about.overwriteFailed': '覆盖升级失败：{message}',
+  'about.restore': '恢复最近备份',
+  'about.restoring': '恢复中…',
+  'about.restoreFailed': '恢复失败：{message}',
+  'about.overwritePackage': '覆盖 {package}',
+  'about.backups': '运行时备份',
+  'about.restoreBackup': '恢复',
+  'about.handoff': '移交给 AI 处理',
+  'about.handoffRunning': '移交流程中…',
+  'about.handoffFailed': '移交失败：{message}',
 }

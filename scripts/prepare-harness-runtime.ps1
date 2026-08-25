@@ -89,6 +89,28 @@ if (-not (Test-Path $Bin)) {
     throw "runtime install did not produce $Bin"
 }
 
+# Write a small runtime manifest used by the About page and future safe upgrades.
+$Manifest = [ordered]@{
+    schemaVersion = 1
+    desktopVersion = (Get-Content -Raw (Join-Path $RepoRoot 'package.json') | ConvertFrom-Json).version
+    dshVersion = $DshVersion
+    buildId = (Get-Date -Format 'yyyyMMdd-HHmmss')
+    createdAt = (Get-Date).ToUniversalTime().ToString('o')
+    runtimeSource = 'mixed'
+    packages = @(
+        foreach ($overlay in $OverlayPackages) {
+            [ordered]@{
+                name = $overlay.Package
+                source = 'local-overlay'
+                version = $DshVersion
+            }
+        }
+    )
+}
+$ManifestPath = Join-Path $Dest '.dsh-runtime-manifest.json'
+$Manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 $ManifestPath
+Write-Host "==> Wrote runtime manifest: $ManifestPath"
+
 Write-Host "==> Done. Runtime size:"
 $SizeMB = [math]::Round(((Get-ChildItem $Dest -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
 Write-Host "    $SizeMB MB"

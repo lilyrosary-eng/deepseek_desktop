@@ -5,7 +5,7 @@ import type { AttachmentIdType, ImageAttachmentRef } from '@deepseek-ai/dsh-atta
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import type {
   HistoryEntry, IApiClient, MessageId, MuxFrame, PromptContentPart, QueueAction, RpcError,
-  RpcId, RpcResponse, RpcResult, SessionId, SubagentAddress, ToolEventView,
+  RpcId, RpcResponse, RpcResult, SessionHistoryIndexEntry, SessionId, SubagentAddress, ToolEventView,
 } from '@deepseek-ai/dsh-api-remotes/client'
 // Value import from the inline-safe wire layer (not the connection plugin):
 // plugin-to-plugin value imports are a bundle purity error.
@@ -78,6 +78,8 @@ export class Session implements SessionFace {
    *  passes drop all writes once the generation moves on. */
   private openGeneration = 0
   private loadingOlder = false
+  private historyIndex: SessionHistoryIndexEntry[] = []
+  private historyIndexPromise: Promise<void> | null = null
   private pending = new Map<string, PendingInteraction>()
   private pendingRev = 0
   private pendingCache: { rev: number; value: PendingInteraction[] } | null = null
@@ -409,6 +411,53 @@ export class Session implements SessionFace {
     }
   }
 
+  private async loadHistoryIndex(): Promise<void> {
+    if (this.historyIndexPromise !== null) return this.historyIndexPromise
+    this.historyIndexPromise = (async () => {
+      try {
+        const result = this.address === undefined
+          ? await this.api.sessions.historyIndex({ sessionId: this.sessionId })
+          : null
+        if (result !== null && result.result.ok) {
+          this.historyIndex = result.result.value.items
+          this.notifier.markDirty()
+        }
+      } catch (error) {
+        console.error('[web-runtime] history index failed:', error)
+      } finally {
+        this.historyIndexPromise = null
+      }
+    })()
+    return this.historyIndexPromise
+  }
+
+  /** Load history pages until the given user-message seq is inside the window. */
+  async loadHistoryUntil(seq: number): Promise<void> {
+    if (this.openState !== 'open') return
+    while (this.hasMore && this.baseSeq > seq) {
+      const { result } = await this.history({ beforeSeq: this.baseSeq, maxMessages: PAGE_MESSAGES })
+      if (!result.ok) return
+      const older = result.value.events
+      if (older.length === 0) {
+        this.hasMore = result.value.hasMore
+        this.conversation.prepend([], this.hasMore)
+        return
+      }
+      const tail = older[older.length - 1]
+      if (tail === undefined || tail.event.seq + 1 !== this.baseSeq) {
+        this.hasMore = false
+        this.conversation.prepend([], false)
+        return
+      }
+      this.events = [...older.map(e => e.event), ...this.events]
+      this.views = [...older.map(e => e.view), ...this.views]
+      this.baseSeq = older[0]?.event.seq ?? this.baseSeq
+      this.hasMore = result.value.hasMore
+      this.conversation.prepend(older.map(conversationInput), this.hasMore)
+      this.notifier.markDirty()
+    }
+  }
+
   /** Reconnect rebuild (manager calls this on onConnected for instances that were opened):
    *  reset the window and rerun open; pending waits for the baseline replay. Invalidates any
    *  in-flight open first — its history request rode the dead connection and must not settle
@@ -624,6 +673,7 @@ export class Session implements SessionFace {
         return
       }
       this.installWindow(result.value.events, result.value.hasMore, result.value.projections)
+      void this.loadHistoryIndex()
       // Gap detection: baseline past the window tail and liveBuffer did not cover it -> pull the tail page once more.
       const tailSeq = this.windowTailSeq()
       if (this.subscribedLastSeq !== null && tailSeq !== null && this.subscribedLastSeq > tailSeq) {
@@ -744,6 +794,7 @@ export class Session implements SessionFace {
       partial: legacy.partial,
       runningCalls: legacy.runningCalls,
       pending: this.pendingCache.value,
+      historyIndex: this.historyIndex,
       queue: this.queueMirror.snapshot(),
       running: this.running,
       subagent: this.address === undefined

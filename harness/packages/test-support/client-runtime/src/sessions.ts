@@ -131,6 +131,14 @@ export class FixtureSession implements SessionFace {
   }
 
   /**
+   * Fail-loud stub; supply `loadHistoryUntil` on the fixture's session face to exercise it.
+   * @returns never — always throws.
+   */
+  loadHistoryUntil(): never {
+    throw new Error(`test session "${this.sessionId}": loadHistoryUntil is not stubbed — supply it on the fixture's session face`)
+  }
+
+  /**
    * Fail-loud stub; supply `rename` on the fixture's session face to exercise it.
    * @returns never — always throws.
    */

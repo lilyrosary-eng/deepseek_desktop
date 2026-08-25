@@ -145,6 +145,21 @@ export const sessionHistoryRequestSchema = z.object({
   maxMessages: z.number().int().positive().optional(),
 }) satisfies z.ZodType<Wire<RequestPayload<'session.history'>>>
 
+/** session.historyIndex request payload. */
+export const sessionHistoryIndexRequestSchema = z.object({
+  sessionId: sessionIdSchema,
+}) satisfies z.ZodType<Wire<RequestPayload<'session.historyIndex'>>>
+
+/** session.historyIndex response value. */
+export const sessionHistoryIndexValueSchema = z.object({
+  items: z.array(z.object({
+    seq: z.number().int().nonnegative(),
+    turn: z.number().int().nonnegative().optional(),
+    preview: z.string(),
+    time: z.number(),
+  })),
+}) satisfies z.ZodType<Wire<ResponseValue<'session.historyIndex'>>>
+
 /** Complete provider/model selection. */
 export const modelSelectionSchema = z.object({
   provider: z.string().min(1),

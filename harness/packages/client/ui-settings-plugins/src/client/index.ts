@@ -21,6 +21,7 @@ import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: the ctx.remote Context merge and the forwarded-event key face.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { AgentLoopCard } from './AgentLoopCard.tsx'
+import { AboutSettingsTab } from './AboutSettingsTab.tsx'
 import { BashCard } from './BashCard.tsx'
 import { ConfigurablePluginsTab } from './ConfigurablePluginsTab.tsx'
 import type { ConfigurablePluginsTabInjected } from './ConfigurablePluginsTab.tsx'
@@ -118,7 +119,38 @@ export function apply(ctx: ClientContext): void {
     children: { 'settings.plugins.tab': { kind: 'list', scope: 'root' } },
   }, PluginsSettingsSection))
 
-  // The existing configuration page is one ordinary tab. It keeps ownership
+  const handoffToAI = async (text: string): Promise<string> => {
+    const sessions = ctx.get('sessions') as unknown as {
+      create(opts?: { workspaceId?: string; cwd?: string }): Promise<string>
+      open(id: string): void
+      scope(id: string): { /* Agent-scoped context */ } | undefined
+    }
+    const conversation = ctx.get('conversation') as unknown as {
+      input: { for(scope: { /* Agent-scoped context */ }): { setDraft(text: string): void } }
+    } | undefined
+    if (sessions === undefined || conversation === undefined) {
+      return '会话服务不可用，请复制检测结果后手动发送到新对话。'
+    }
+    try {
+      const sessionId = await sessions.create({})
+      sessions.open(sessionId)
+      const scope = sessions.scope(sessionId)
+      if (scope !== undefined) conversation.input.for(scope).setDraft(text)
+      return '已创建新对话并填入检测结果，请编辑后发送。'
+    } catch (error) {
+      return `创建新对话失败：${error instanceof Error ? error.message : String(error)}`
+    }
+  }
+
+  ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register({
+    name: 'settings.plugins.tab',
+    id: 'about',
+    order: 30,
+    label: () => t('about.tab'),
+    locale: NS,
+    inject: () => ({ api, handoffToAI }),
+  }, AboutSettingsTab))
+
   // of the card slot and the three shipped card contributions below.
   ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register({
     name: 'settings.plugins.tab',

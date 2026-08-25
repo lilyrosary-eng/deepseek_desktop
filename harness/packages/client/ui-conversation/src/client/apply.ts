@@ -1,4 +1,4 @@
-﻿/** Registers the conversation components, shared store, and service callbacks. */
+/** Registers the conversation components, shared store, and service callbacks. */
 import type { Context } from '@deepseek-ai/cordis'
 import { resolveSlotLabel, type BoundActions } from '@deepseek-ai/dsh-client-ui-slots'
 import {
@@ -410,6 +410,7 @@ export function apply(ctx: Context): void {
           window.alert('应用内编辑器桥接不可用，请重启应用后重试。')
         },
         loadOlder: () => { void scoped.loadOlder() },
+        loadHistoryUntil: (seq) => scoped.loadHistoryUntil(seq),
         loadImage: attachment => conversation.resolveImage(sessionId, attachment),
         // Unregistered 'trajectory' id is safe: the tab ring falls back to
         // the first view, and the untouched inspect target stays inert.

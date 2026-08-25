@@ -28,6 +28,84 @@ function scrollerOf(from: HTMLElement): HTMLElement {
   return (from.closest('[data-conversation-scroll]')) ?? from
 }
 
+interface ConversationJumpEntry {
+  readonly seq: number
+  readonly turn?: number
+  readonly preview: string
+}
+
+function ConversationJumpRail({
+  entries, activeSeq, listRef, loadHistoryUntil, t,
+}: {
+  entries: readonly ConversationJumpEntry[]
+  activeSeq: number | null
+  listRef: React.RefObject<HTMLDivElement | null>
+  loadHistoryUntil: (seq: number) => Promise<void>
+  t: ChatViewSlotProps['t']
+}) {
+  const [open, setOpen] = useState(false)
+
+  const jumpTo = async (seq: number): Promise<void> => {
+    const list = listRef.current
+    if (list === null) return
+    let target = [...list.querySelectorAll<HTMLElement>('[data-chat-flow-seq]')]
+      .find(element => element.dataset.chatFlowSeq === String(seq))
+    if (target === undefined) {
+      await loadHistoryUntil(seq)
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+      target = [...list.querySelectorAll<HTMLElement>('[data-chat-flow-seq]')]
+        .find(element => element.dataset.chatFlowSeq === String(seq))
+    }
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    setOpen(false)
+  }
+
+  if (entries.length === 0) return null
+  return (
+    <div
+      className={css.jumpWindow}
+      onMouseEnter={() => { setOpen(true) }}
+      onMouseLeave={() => { setOpen(false) }}
+    >
+      {!open && (
+        <button
+          type="button"
+          className={css.jumpTrigger}
+          aria-label={t('chat.jump.open')}
+          onClick={() => { setOpen(true) }}
+        >
+          <span className={css.jumpTriggerDash} aria-hidden />
+          <span className={css.jumpTriggerDash} aria-hidden />
+          <span className={css.jumpTriggerDash} aria-hidden />
+        </button>
+      )}
+      {open && (
+        <div className={css.jumpPanel} role="dialog" aria-label={t('chat.jump.title')}>
+          {entries.map((entry, index) => {
+            const active = entry.seq === activeSeq
+            return (
+              <button
+                type="button"
+                key={entry.seq}
+                className={css.jumpRow}
+                data-active={active ? 'true' : undefined}
+                onClick={() => { void jumpTo(entry.seq) }}
+              >
+                <span className={css.jumpText}>
+                  {entry.turn === undefined ? `${index + 1}. ` : `#${entry.turn} `}{entry.preview || t('chat.jump.empty')}
+                </span>
+                <span
+                  className={`${css.jumpDash}${active ? ` ${css.jumpDashActive}` : ''}`}
+                  aria-hidden
+                />
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
 interface PagingAnchor {
   /** Stable node/call identity, independent of boundary-spanning group keys. */
   key: string
@@ -46,6 +124,22 @@ function anchorElement(list: HTMLElement, key: string): HTMLElement | null {
 /** Row position in scrollport coordinates (viewport-independent). */
 function flowTop(row: HTMLElement, scrollport: HTMLElement): number {
   return row.getBoundingClientRect().top - scrollport.getBoundingClientRect().top
+}
+
+/** Find the user-message seq nearest the top of the visible scrollport. */
+function visibleUserSeq(list: HTMLElement, scrollport: HTMLElement): number | null {
+  const viewportTop = scrollport.getBoundingClientRect().top
+  let best: { seq: number; top: number } | null = null
+  for (const el of list.querySelectorAll<HTMLElement>('[data-chat-flow-seq]')) {
+    if (el.dataset.chatFlowKind !== 'user') continue
+    const rect = el.getBoundingClientRect()
+    if (rect.bottom < viewportTop) continue
+    if (best === null || rect.top < best.top) {
+      const seq = Number(el.dataset.chatFlowSeq)
+      if (Number.isFinite(seq)) best = { seq, top: rect.top }
+    }
+  }
+  return best?.seq ?? null
 }
 
 /** Select a visible stable node/call identity, falling back only when layout
@@ -144,13 +238,14 @@ function TurnStatus({ startTime, t }: {
  * ordered business Node crosses the keyed renderer seat.
  */
 export function ChatView({
-  useSession, useSessions, useStore, renderSlot, sessionId, openFile, loadOlder, loadImage, inspectCall, chatScroll, forkAt,
+  useSession, useSessions, useStore, renderSlot, sessionId, openFile, loadOlder, loadHistoryUntil, loadImage, inspectCall, chatScroll, forkAt,
   fileMentions, t,
 }: ChatViewSlotProps) {
   const order = useSession(s => s.chat.order)
   const nodeStore = useSession(s => s.chat.nodes)
   const timeline = useSession(s => s.chat.timeline)
   const inbox = useSession(s => s.queue)
+  const historyIndex = useSession(s => s.historyIndex ?? [])
   // Workspace root off the session list row: path summaries display relative to it.
   const cwd = useSessions(s => s.byId[sessionId]?.cwd)
   const running = useSession(s => s.running)
@@ -165,6 +260,21 @@ export function ChatView({
     [inbox],
   )
   const runningTurnStart = useMemo(() => runningTurnStartTime(timeline), [timeline])
+  const [activeSeq, setActiveSeq] = useState<number | null>(null)
+
+  const jumpEntries = useMemo<ConversationJumpEntry[]>(() => historyIndex.map(entry => ({
+    seq: entry.seq,
+    ...entry.turn === undefined ? {} : { turn: entry.turn },
+    preview: entry.preview,
+  })), [historyIndex])
+
+  useEffect(() => {
+    if (activeSeq === null && jumpEntries.length > 0) {
+      const latest = jumpEntries[jumpEntries.length - 1]?.seq ?? null
+      activeSeqRef.current = latest
+      setActiveSeq(latest)
+    }
+  }, [activeSeq, jumpEntries])
 
   const listRef = useRef<HTMLDivElement | null>(null)
   const columnRef = useRef<HTMLDivElement | null>(null)
@@ -183,6 +293,7 @@ export function ChatView({
    *  scroll-driven at-bottom chrome re-render (which would snap inertial
    *  scrolls the rest of the way to the floor). */
   const followSigRef = useRef<string | null>(null)
+  const activeSeqRef = useRef<number | null>(null)
 
   const firstKey = order[0]
   const firstSeq = firstKey === undefined ? null : nodeStore.get(firstKey)?.anchorSeq ?? null
@@ -295,6 +406,11 @@ export function ChatView({
     // too late); pinned-to-bottom clears so a remount keeps following.
     if (isAtBottom) chatScroll.save(null)
     else if (position !== null) chatScroll.save(position)
+    const seq = visibleUserSeq(local, el)
+    if (seq !== activeSeqRef.current) {
+      activeSeqRef.current = seq
+      setActiveSeq(seq)
+    }
     observedTopRef.current = el.scrollTop
   }
 
@@ -364,6 +480,7 @@ export function ChatView({
 
   return (
     <div className={css.root}>
+      <ConversationJumpRail entries={jumpEntries} activeSeq={activeSeq} listRef={listRef} loadHistoryUntil={loadHistoryUntil} t={t} />
       <div ref={listRef} className={css.scroll}>
         <div ref={columnRef} className={css.column} data-chat-flow="">
           {openState === 'loading' && <div className={css.hint}>{t('chat.loadingHistory')}</div>}
